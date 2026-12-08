@@ -1,0 +1,20 @@
+**Issue**: #335
+**Date**: 2026-12-08
+**Status**: Approved
+**Author**: Claude Code
+
+# File: .github/workflows/sync-marketplace-pointer.yml
+# Generated from: specs/335-signal-nmg-plugins-on-each-push-to-main/requirements.md
+Feature: Signal nmg-plugins on each push to main
+
+  @SCN001
+  Scenario: A push to main dispatches the release signal
+    Given a push to main
+    When the sync workflow runs
+    Then nmg-plugins receives nmg-game-dev-main-updated with the plugin version and commit SHA
+
+  @SCN002
+  Scenario: A missing token fails clearly
+    Given no NMG_PLUGINS_DISPATCH_TOKEN secret
+    When the sync workflow runs
+    Then it fails naming the secret
