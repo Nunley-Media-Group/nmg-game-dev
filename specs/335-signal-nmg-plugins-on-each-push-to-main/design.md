@@ -11,7 +11,7 @@ A workflow on `push` to `main` (and manual dispatch) reads `.claude-plugin/plugi
 
 ## Error and State Paths
 
-- No `NMG_PLUGINS_DISPATCH_TOKEN`: the step fails with `::error::` naming it.
+- No `NMG_PLUGINS_DISPATCH_TOKEN`: the step exits 0 with a notice; nmg-plugins' scheduled poll records the release.
 - An unchanged version: nmg-plugins records nothing.
 
 ## Change History

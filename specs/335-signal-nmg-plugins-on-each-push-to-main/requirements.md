@@ -19,11 +19,11 @@
 **When** `.github/workflows/sync-marketplace-pointer.yml` runs
 **Then** it dispatches `nmg-game-dev-main-updated` to Nunley-Media-Group/nmg-plugins with the `plugin.json` version and the commit SHA
 
-### AC2: A missing token fails clearly
+### AC2: A missing token is not an error
 
 **Given** no `NMG_PLUGINS_DISPATCH_TOKEN` secret
 **When** the workflow runs
-**Then** it fails with an error naming the secret
+**Then** it exits 0 with a notice that nmg-plugins' scheduled poll records the release
 
 ## Functional Requirements
 
@@ -36,3 +36,4 @@
 | Issue | Date | Summary |
 |-------|------|---------|
 | #335 | 2026-12-08 | Initial requirements |
+| #335 | 2026-12-08 | AC2: a missing token is a notice; nmg-plugins polls each plugin |

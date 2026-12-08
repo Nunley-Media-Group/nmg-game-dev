@@ -1,6 +1,7 @@
 name: Sync Marketplace Pointer
 
-# Tells the nmg-plugins marketplace about every push to main. nmg-plugins records a changed plugin version and pins
+# Optional: tells the nmg-plugins marketplace about every push to main, so a release is recorded at once rather than
+# at nmg-plugins' next scheduled poll. nmg-plugins records a changed plugin version and pins
 # its commit (record-plugin-release.yml), which starts claude.ai's automatic sync, so a release reaches claude.ai
 # without anyone touching nmg-plugins.
 
@@ -29,8 +30,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::Set NMG_PLUGINS_DISPATCH_TOKEN to a token that can dispatch workflows in Nunley-Media-Group/nmg-plugins."
-            exit 1
+            echo "::notice::No NMG_PLUGINS_DISPATCH_TOKEN: nmg-plugins records this release on its next scheduled poll (within about 10 minutes)."
+            exit 0
           fi
           VERSION="$(node -p 'require("./.claude-plugin/plugin.json").version')"
           export VERSION
