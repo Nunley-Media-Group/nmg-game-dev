@@ -6,6 +6,10 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Every push to `main` signals the nmg-plugins marketplace (`sync-marketplace-pointer.yml`), which records a new version so it reaches claude.ai without a manual resync (#335)
+
 ## [0.40.0] - 2026-11-19
 
 ### Changed

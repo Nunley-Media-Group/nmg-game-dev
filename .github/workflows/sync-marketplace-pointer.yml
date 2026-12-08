@@ -1,0 +1,50 @@
+name: Sync Marketplace Pointer
+
+# Tells the nmg-plugins marketplace about every push to main. nmg-plugins records a changed plugin version and pins
+# its commit (record-plugin-release.yml), which starts claude.ai's automatic sync, so a release reaches claude.ai
+# without anyone touching nmg-plugins.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Dispatch nmg-plugins release record
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out nmg-game-dev
+        uses: actions/checkout@v4
+
+      - name: Dispatch to nmg-plugins
+        env:
+          GH_TOKEN: ${{ secrets.NMG_PLUGINS_DISPATCH_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::Set NMG_PLUGINS_DISPATCH_TOKEN to a token that can dispatch workflows in Nunley-Media-Group/nmg-plugins."
+            exit 1
+          fi
+          VERSION="$(node -p 'require("./.claude-plugin/plugin.json").version')"
+          export VERSION
+          payload="$(mktemp)"
+          trap 'rm -f "$payload"' EXIT
+          node > "$payload" <<'NODE'
+          process.stdout.write(JSON.stringify({
+            event_type: 'nmg-game-dev-main-updated',
+            client_payload: {
+              repository: process.env.GITHUB_REPOSITORY,
+              version: process.env.VERSION,
+              sha: process.env.GITHUB_SHA,
+              run_url: process.env.RUN_URL,
+            },
+          }));
+          NODE
+          gh api --method POST repos/Nunley-Media-Group/nmg-plugins/dispatches --input "$payload"
