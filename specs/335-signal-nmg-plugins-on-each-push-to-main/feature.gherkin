@@ -14,7 +14,7 @@ Feature: Signal nmg-plugins on each push to main
     Then nmg-plugins receives nmg-game-dev-main-updated with the plugin version and commit SHA
 
   @SCN002
-  Scenario: A missing token fails clearly
+  Scenario: A missing token is not an error
     Given no NMG_PLUGINS_DISPATCH_TOKEN secret
     When the sync workflow runs
-    Then it fails naming the secret
+    Then it exits 0 with a notice that the scheduled poll records the release
