@@ -31,7 +31,12 @@ from nmg_game_dev.texture.batch import Batch, ImageItem, Spawn, default_spawn, r
 from nmg_game_dev.texture.deps import DepsProbe, require_dependencies
 from nmg_game_dev.texture.errors import TextureGenError
 from nmg_game_dev.texture.hardware import HardwareFacts, probe, reserve_gb
-from nmg_game_dev.texture.paths import models_dir, project_root, weights_dir
+from nmg_game_dev.texture.paths import (
+    models_dir,
+    project_root,
+    resolve_project_env,
+    weights_dir,
+)
 from nmg_game_dev.texture.registry import REGISTRY, BackendSpec, resolve
 from nmg_game_dev.texture.sheet import compare
 from nmg_game_dev.texture.style import project_style
@@ -371,7 +376,8 @@ def run(
     A seed whose raw take exists is reported in ``skipped`` and not regenerated. When every seed
     exists, no backend is checked and no worker starts.
     """
-    env_map = os.environ if env is None else env
+    work_dir = project_root_override or cwd or Path.cwd()
+    env_map = resolve_project_env(os.environ if env is None else env, work_dir)
     spec = validate_request(request, registry)
     root = project_root_override or project_root(env_map, cwd or Path.cwd())
     style = project_style(root)

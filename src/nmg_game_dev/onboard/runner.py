@@ -44,7 +44,7 @@ from nmg_game_dev.onboard.report import StepResult
 from nmg_game_dev.onboard.secrets_hook import ensure_precommit_hook, ensure_secret_scanner
 from nmg_game_dev.onboard.settings import merge_antigravity_session_hooks, merge_dotenv, merge_env, merge_session_hooks
 from nmg_game_dev.onboard.textures import REQUIRED_FREE_BYTES, install_models, missing_models
-from nmg_game_dev.texture.paths import HF_HOME_NAME, MODELS_DIR_ENV
+from nmg_game_dev.texture.paths import HF_HOME_NAME, MODELS_DIR_ENV, resolve_project_env
 
 START_SCRIPTS: tuple[str, ...] = ("start-blender-mcp.sh",)
 ASSET_CONTRACT_SRC = Path("docs/asset-contract.md")
@@ -88,11 +88,14 @@ def resolve_game_dir(game_dir: str) -> str:
     return rel.as_posix()
 
 
-def resolve_models_dir(models_dir: Path | None, env: Mapping[str, str]) -> Path:
-    """The texture models root: ``--models-dir``, else ``TEXTURE_GEN_MODELS_DIR``."""
+def resolve_models_dir(
+    models_dir: Path | None, env: Mapping[str, str], consumer: Path | None = None
+) -> Path:
+    """The texture models root: ``--models-dir``, ``TEXTURE_GEN_MODELS_DIR``, or ``.env.local``."""
     if models_dir is not None:
         return models_dir.expanduser()
-    raw = env.get(MODELS_DIR_ENV, "").strip()
+    merged = resolve_project_env(env, consumer) if consumer is not None else env
+    raw = merged.get(MODELS_DIR_ENV, "").strip()
     if raw:
         return Path(raw).expanduser()
     raise OnboardError(
@@ -201,7 +204,7 @@ def run_onboard(
             "Pass --consumer with the project root.",
         )
     game_rel = resolve_game_dir(game_dir)
-    models_root = resolve_models_dir(models_dir, env_map)
+    models_root = resolve_models_dir(models_dir, env_map, target)
     _check_framework(framework)
     _check_prerequisites(models_root, facts, free_bytes, which)
 

@@ -184,7 +184,7 @@ def test_os_error_while_reading_state_fails_open(
     assert hook.main(json.dumps({"session_id": "s-1"})) == ""
 
 
-def test_antigravity_protojson_first_call_returns_decision_and_reason(
+def test_antigravity_protojson_first_call_returns_empty_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(STATE_ENV, str(tmp_path / "state"))

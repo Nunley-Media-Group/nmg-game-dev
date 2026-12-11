@@ -44,6 +44,7 @@ from nmg_game_dev.texture.paths import (
     models_dir,
     output_root,
     project_root,
+    resolve_project_env,
     slugify,
     weights_dir,
 )
@@ -321,7 +322,7 @@ def backend_status(
     deps_probe: DepsProbe | None = None,
 ) -> dict[str, str]:
     """Availability per backend id, for the ``status`` command and the ``texture_backends`` tool."""
-    env_map = os.environ if env is None else env
+    env_map = resolve_project_env(os.environ if env is None else env)
     host = probe() if facts is None else facts
     root = models_dir(env_map)
     reserve = reserve_gb(env_map)
@@ -500,10 +501,10 @@ def run(
     deps_probe: DepsProbe | None = None,
 ) -> TextureResult:
     """Generate the textures for ``request`` and return what was written."""
-    env_map = os.environ if env is None else env
+    work_dir = cwd or Path.cwd()
+    env_map = resolve_project_env(os.environ if env is None else env, work_dir)
     host = probe() if facts is None else facts
     validate_request(request)
-    work_dir = cwd or Path.cwd()
     results = _generate(
         [request],
         registry=registry,
@@ -532,10 +533,10 @@ def run_batch(
 ) -> BatchResult:
     """Generate every request in one job, loading each backend's model once for all of them (#143
     FR6)."""
-    env_map = os.environ if env is None else env
+    work_dir = cwd or Path.cwd()
+    env_map = resolve_project_env(os.environ if env is None else env, work_dir)
     host = probe() if facts is None else facts
     validate_batch(requests)
-    work_dir = cwd or Path.cwd()
     results = _generate(
         requests,
         registry=registry,

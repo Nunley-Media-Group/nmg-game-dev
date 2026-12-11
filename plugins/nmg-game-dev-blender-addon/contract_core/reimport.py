@@ -86,22 +86,22 @@ def reimport_check(
 
 
 def entry_script() -> Path:
-    """Return the headless entry script: CLAUDE_PLUGIN_ROOT first, then the add-on's checkout.
+    """Return the headless entry script: PLUGIN_ROOT / CLAUDE_PLUGIN_ROOT first, then the add-on's checkout.
 
-    A copied or zip-installed add-on sits outside a framework checkout, so CLAUDE_PLUGIN_ROOT
-    names the framework root that supplies scripts/blender/contract_entry.py.
+    A copied or zip-installed add-on sits outside a framework checkout, so PLUGIN_ROOT or
+    CLAUDE_PLUGIN_ROOT names the framework root that supplies scripts/blender/contract_entry.py.
     """
-    plugin_root = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
+    plugin_root = os.environ.get("PLUGIN_ROOT") or os.environ.get("CLAUDE_PLUGIN_ROOT") or ""
     plugin_entry = Path(plugin_root) / "scripts" / "blender" / "contract_entry.py"
     if plugin_root and plugin_entry.is_file():
         return plugin_entry
     if CHECKOUT_ENTRY_SCRIPT.is_file():
         return CHECKOUT_ENTRY_SCRIPT
-    tried = plugin_entry if plugin_root else "CLAUDE_PLUGIN_ROOT (unset)"
+    tried = plugin_entry if plugin_root else "PLUGIN_ROOT / CLAUDE_PLUGIN_ROOT (unset)"
     raise ContractError(
         "reimport.entry_missing",
         f"Neither {tried} nor {CHECKOUT_ENTRY_SCRIPT} exists.",
-        "Set CLAUDE_PLUGIN_ROOT to the framework root that contains "
+        "Set PLUGIN_ROOT or CLAUDE_PLUGIN_ROOT to the framework root that contains "
         "scripts/blender/contract_entry.py, or run the re-import check from a framework checkout.",
     )
 

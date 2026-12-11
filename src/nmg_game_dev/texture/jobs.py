@@ -40,7 +40,12 @@ from nmg_game_dev.texture.batch import Spawn
 from nmg_game_dev.texture.deps import DepsProbe, require_dependencies
 from nmg_game_dev.texture.errors import TextureGenError
 from nmg_game_dev.texture.hardware import HardwareFacts, probe, reserve_gb
-from nmg_game_dev.texture.paths import models_dir, output_root, project_root
+from nmg_game_dev.texture.paths import (
+    models_dir,
+    output_root,
+    project_root,
+    resolve_project_env,
+)
 from nmg_game_dev.texture.registry import REGISTRY, BackendSpec
 
 JOBS_DIR_NAME = ".jobs"
@@ -205,9 +210,9 @@ def start(
 ) -> str:
     """Validate a request or batch, queue it, start the queue runner, and return the job id at
     once. An ``ArtRequest`` runs its missing takes as an ``art_request`` job (#253)."""
-    env_map = dict(os.environ) if env is None else dict(env)
-    host = probe() if facts is None else facts
     work_dir = cwd or Path.cwd()
+    env_map = resolve_project_env(os.environ if env is None else env, work_dir)
+    host = probe() if facts is None else facts
     payload: dict[str, Any]
     if isinstance(request_or_requests, art.ArtRequest):
         art.validate_request(request_or_requests, registry)

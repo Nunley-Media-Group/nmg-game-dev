@@ -88,11 +88,10 @@ def resolve_backlog(
 def default_budgets_path() -> Path | None:
     """Return the project's ``nmg-budgets.json`` when it exists, else ``None``.
 
-    The project root is ``CLAUDE_PROJECT_DIR`` when set, otherwise the working directory.  The
-    add-on's contract defaults apply when this returns ``None``.
+    The project root is ``PROJECT_DIR`` or ``CLAUDE_PROJECT_DIR`` when set, otherwise the working
+    directory. The add-on's contract defaults apply when this returns ``None``.
     """
-    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
-    candidate = root / BUDGET_FILE
+    candidate = project_root() / BUDGET_FILE
     return candidate if candidate.is_file() else None
 
 

@@ -12,12 +12,15 @@ import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
+from nmg_game_dev.meshy.config import read_dotenv
 from nmg_game_dev.texture.registry import BackendSpec
 
 MODELS_DIR_ENV = "TEXTURE_GEN_MODELS_DIR"
 HF_HOME_NAME = "hf-cache"
 OUTPUT_DIR_ENV = "NMG_GAME_DEV_TEXTURE_DIR"
+PROJECT_DIR_ENVS: tuple[str, ...] = ("PROJECT_DIR", "CLAUDE_PROJECT_DIR")
 PROJECT_DIR_ENV = "CLAUDE_PROJECT_DIR"
+ENV_LOCAL_NAME = ".env.local"
 DEFAULT_OUTPUT_SUBDIR = Path("SourceArt") / "Textures" / "Generated"
 SLUG_MAX_LENGTH = 48
 
@@ -52,9 +55,22 @@ def install_command(backend_id: str, root: Path) -> str:
 
 
 def project_root(env: Mapping[str, str], cwd: Path) -> Path:
-    """The game project root: ``CLAUDE_PROJECT_DIR`` when set, else the working directory (#253)."""
-    project = env.get(PROJECT_DIR_ENV, "").strip()
-    return Path(project) if project else cwd
+    """The game project root: ``PROJECT_DIR`` or ``CLAUDE_PROJECT_DIR`` when set, else ``cwd`` (#253)."""
+    for var in PROJECT_DIR_ENVS:
+        project = env.get(var, "").strip()
+        if project:
+            return Path(project)
+    return cwd
+
+
+def resolve_project_env(env: Mapping[str, str], cwd: Path | None = None) -> dict[str, str]:
+    """Merge non-empty process ``env`` with ``<project_root>/.env.local`` fallback entries."""
+    merged = dict(env)
+    root = project_root(merged, cwd or Path.cwd())
+    for key, value in read_dotenv(root / ENV_LOCAL_NAME).items():
+        if not merged.get(key, "").strip() and value.strip():
+            merged[key] = value.strip()
+    return merged
 
 
 def output_root(env: Mapping[str, str], cwd: Path) -> Path:
