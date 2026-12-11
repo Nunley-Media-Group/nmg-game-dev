@@ -6,8 +6,11 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-11
+
 ### Added
 
+- Multi-harness support for Claude Code, Google Antigravity, and OpenAI Codex across manifests (`plugin.json`, `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`), prefixed Antigravity MCP config (`mcp_config.json`), dual-schema hooks (`hooks.json`, `hooks/*.py`), `PROJECT_DIR`/`PLUGIN_ROOT`/`.env.local` runtime fallbacks, consumer `.agents/hooks.json` & `AGENTS.md`, and repo `AGENTS.md`/`REVIEW.md`
 - Every push to `main` signals the nmg-plugins marketplace (`sync-marketplace-pointer.yml`), which records a new version so it reaches claude.ai without a manual resync (#335)
 
 ## [0.40.0] - 2026-11-19
