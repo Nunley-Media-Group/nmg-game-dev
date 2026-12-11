@@ -182,3 +182,23 @@ def test_os_error_while_reading_state_fails_open(
 
     monkeypatch.setattr(hook, "state_dir", broken_state_dir)
     assert hook.main(json.dumps({"session_id": "s-1"})) == ""
+
+
+def test_antigravity_protojson_first_call_returns_decision_and_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(STATE_ENV, str(tmp_path / "state"))
+    event = json.dumps({"conversationId": "c-1", "toolCall": {"name": "mcp_blender_x"}})
+    assert json.loads(hook.main(event)) == {}
+
+
+def test_root_hooks_json_registers_antigravity_pretooluse_entries() -> None:
+    root_hooks = json.loads((REPO_ROOT / "hooks.json").read_text(encoding="utf-8"))
+    commands = [
+        item["command"]
+        for group in root_hooks.values()
+        for entry in group["PreToolUse"]
+        for item in entry["hooks"]
+    ]
+    assert "./hooks/model_asset_reminder.py" in " ".join(commands)
+    assert "./hooks/generate_audio_guard.py" in " ".join(commands)

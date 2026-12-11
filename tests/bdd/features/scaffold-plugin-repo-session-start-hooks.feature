@@ -128,10 +128,10 @@ Feature: Scaffold plugin + repo + session-start hooks
 
   # --- Entry-point pointer ---
 
-  Scenario: CLAUDE.md points at steering + SDLC entry (AC9)
-    Given `CLAUDE.md` at the repo root
+  Scenario: AGENTS.md points at steering + SDLC entry (AC9)
+    Given `AGENTS.md` at the repo root
     When a new contributor opens the repo
-    Then `CLAUDE.md` references `steering/snippets/project-product.md`, `steering/snippets/project-tech.md`, and `steering/snippets/project-structure.md`
+    Then `AGENTS.md` references `steering/snippets/project-product.md`, `steering/snippets/project-tech.md`, and `steering/snippets/project-structure.md`
     And it mentions `/sdlc-draft-issue` as the SDLC entry point
     And it does not duplicate content from any steering document
 

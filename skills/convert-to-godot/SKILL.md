@@ -2,7 +2,7 @@
 name: convert-to-godot
 description: Convert an Unreal-based consumer project to Godot 4 in one command: onboard game/, re-finalize every asset from its Blender source, import the audio, re-scaffold the design backlog, swap the Unreal hooks, and delete the Unreal files only after everything converts.
 required_mcp: []
-required_env: [CLAUDE_PLUGIN_ROOT?, CLAUDE_PROJECT_DIR?, GODOT_BIN?, BLENDER_APP?, BLENDER_BIN?, FFMPEG_BIN?, TEXTURE_GEN_MODELS_DIR, BLENDER_EXTENSIONS_DIR?]
+required_env: [PLUGIN_ROOT?, CLAUDE_PLUGIN_ROOT?, PROJECT_DIR?, CLAUDE_PROJECT_DIR?, GODOT_BIN?, BLENDER_APP?, BLENDER_BIN?, FFMPEG_BIN?, TEXTURE_GEN_MODELS_DIR, BLENDER_EXTENSIONS_DIR?]
 unattended_safe: false
 ---
 
@@ -30,11 +30,11 @@ The full reference is `docs/skills/convert-to-godot.md`.
    `--models-dir <volume>/nmg-texture-models` to every command below.
 
 2. **Dry run and confirm.** Run
-   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.convert --project "$CLAUDE_PROJECT_DIR" --dry-run`.
+   `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.convert --project "${PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-.}}" --dry-run`.
    It prints one `PLAN convert <item>` line per asset, audio file, and scaffold (`PLAN fail <item>
    [<code>]` for an asset already known to fail, such as one with no Blender source), and one
    `PLAN delete <path>` line per Unreal path, and writes nothing. Show the plan and ask the developer
-   with `AskUserQuestion` whether to convert. The conversion deletes the Unreal files once every item
+   directly (using your question tool if available) whether to convert. The conversion deletes the Unreal files once every item
    succeeds, so never run it without that confirmation.
 
 3. **Convert.** Run the same command without `--dry-run`. Relay each line as it prints:

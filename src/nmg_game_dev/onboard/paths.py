@@ -13,14 +13,15 @@ from pathlib import Path
 from nmg_game_dev.onboard.errors import OnboardError
 
 EXCLUDED: tuple[str, ...] = ("fixtures", ".mcp.json")
-PLUGIN_ROOT_ENV = "CLAUDE_PLUGIN_ROOT"
+PLUGIN_ROOT_ENVS: tuple[str, ...] = ("PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT")
 
 
 def framework_root(env: Mapping[str, str]) -> Path:
-    """The framework checkout: ``CLAUDE_PLUGIN_ROOT`` when set, else the package location."""
-    raw = env.get(PLUGIN_ROOT_ENV, "").strip()
-    if raw:
-        return Path(raw).expanduser().resolve()
+    """The framework checkout: ``PLUGIN_ROOT`` or ``CLAUDE_PLUGIN_ROOT`` when set, else the package location."""
+    for var in PLUGIN_ROOT_ENVS:
+        raw = env.get(var, "").strip()
+        if raw:
+            return Path(raw).expanduser().resolve()
     return Path(__file__).resolve().parents[3]
 
 

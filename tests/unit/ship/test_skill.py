@@ -21,7 +21,7 @@ def test_frontmatter_declares_the_ac11_fields() -> None:
 def test_flow_invokes_the_ship_cli_and_lists_the_failure_codes() -> None:
     text = SKILL.read_text(encoding="utf-8")
     assert "python -m nmg_game_dev.ship" in text
-    assert 'uv run --project "${CLAUDE_PLUGIN_ROOT}"' in text
+    assert 'uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT' in text
     assert "--project game/project.godot" in text
     for code in (
         "ship.env_missing",

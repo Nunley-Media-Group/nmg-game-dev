@@ -1,9 +1,9 @@
 # nmg-game-dev
 
 Blender-first, Godot-shipped content pipeline for Nunley Media Group games, delivered as a
-Claude Code plugin with a Blender add-on and a Godot add-on.
+cross-harness plugin (Claude Code, Google Antigravity, OpenAI Codex) with a Blender add-on and a Godot add-on.
 
-Assets are authored freeform: you describe what you want, and Claude builds it in Blender
+Assets are authored freeform: you describe what you want, and the agent builds it in Blender
 through the Blender MCP, iterating with you. What makes the result shippable is the
 [asset contract](docs/asset-contract.md), which defines what "done" means: scene layout,
 pivots, UVs, glTF-safe materials, Desktop and Mobile variants, budgets, `.glb` export, and a
@@ -23,12 +23,12 @@ marketplace. In a Claude Code session:
 ```
 
 Enabling the plugin also brings its MCP servers (the Blender MCP, finalize, texture-gen, and
-meshy), declared in [`.mcp.json`](.mcp.json). Third-party toolchain pieces track their latest
+meshy), declared in [`.mcp.json`](.mcp.json) (Claude Code / Codex) and [`mcp_config.json`](mcp_config.json) (Antigravity). Third-party toolchain pieces track their latest
 releases; see [`docs/mcp/`](docs/mcp/) for the setup and the smoke tests.
 
 ## Requirements
 
-- Claude Code
+- Claude Code, Google Antigravity, or OpenAI Codex
 - Blender 5.2 with the Blender MCP add-on (`scripts/install-blender-mcp-addon.sh`)
 - Godot 4, the latest stable release (never pinned)
 - ffmpeg, to import music as Ogg Vorbis
@@ -46,9 +46,10 @@ project in `game/`, installs the `addons/nmg_game_dev` add-on and the export pre
 the Blender session-start hook. A project that still uses an older engine project can migrate
 with [`/convert-to-godot`](docs/skills/convert-to-godot.md).
 
-Game projects run `scripts/start-blender-mcp.sh` as a Claude Code `SessionStart` hook so Blender
+Game projects run `scripts/start-blender-mcp.sh` via `SessionStart` hooks so Blender
 is up when a session starts. Godot needs no hook, because it only runs headless. The hook
-template is [`templates/consumer/.claude/settings.json`](templates/consumer/.claude/settings.json);
+templates live at [`templates/consumer/.claude/settings.json`](templates/consumer/.claude/settings.json) and
+[`templates/consumer/.agents/hooks.json`](templates/consumer/.agents/hooks.json);
 see [`templates/consumer/README.md`](templates/consumer/README.md).
 
 ## Contributing

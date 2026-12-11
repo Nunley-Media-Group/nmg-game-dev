@@ -99,3 +99,69 @@ def merge_env(name: str, settings_local_path: Path, values: Mapping[str, str]) -
         env[key] = values[key]
     _write(settings_local_path, settings)
     return StepResult(name, "installed", f"set {', '.join(changed)} in {settings_local_path.name}")
+
+
+def merge_antigravity_session_hooks(name: str, hooks_path: Path, template_path: Path) -> StepResult:
+    """Add each Antigravity template SessionStart hook whose ``command`` is not already present."""
+    template = _load(template_path)
+    wanted: list[Any] = list(template.get("SessionStart", []))
+    hooks = _load(hooks_path)
+    session = hooks.setdefault("SessionStart", [])
+    if not isinstance(session, list):
+        raise ValueError(f"{hooks_path}: 'SessionStart' must be a list")
+    existing: set[str] = {
+        entry["command"]
+        for entry in session
+        if isinstance(entry, dict) and isinstance(entry.get("command"), str)
+    }
+    added = 0
+    for entry in wanted:
+        if not isinstance(entry, dict):
+            continue
+        command = entry.get("command")
+        if isinstance(command, str) and command not in existing:
+            session.append(dict(entry))
+            existing.add(command)
+            added += 1
+    if added == 0:
+        return StepResult(
+            name, "unchanged", f"{hooks_path.name} already runs the SessionStart hooks"
+        )
+    _write(hooks_path, hooks)
+    return StepResult(
+        name, "installed", f"merged {added} SessionStart hook(s) into {hooks_path.name}"
+    )
+
+
+def merge_dotenv(name: str, dotenv_path: Path, values: Mapping[str, str]) -> StepResult:
+    """Ensure ``KEY=value`` entries are present in a dotenv file; unrelated lines are preserved."""
+    lines = dotenv_path.read_text(encoding="utf-8").splitlines() if dotenv_path.exists() else []
+    rendered: list[str] = []
+    seen: set[str] = set()
+    changed: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in line:
+            rendered.append(line)
+            continue
+        key, _, current = line.partition("=")
+        key_name = key.strip()
+        if key_name in values and key_name not in seen:
+            seen.add(key_name)
+            desired = values[key_name]
+            if current != desired:
+                rendered.append(f"{key_name}={desired}")
+                changed.append(key_name)
+            else:
+                rendered.append(line)
+        else:
+            rendered.append(line)
+    for key, desired in values.items():
+        if key not in seen:
+            rendered.append(f"{key}={desired}")
+            changed.append(key)
+    if not changed:
+        return StepResult(name, "unchanged", f"{dotenv_path.name} env already set")
+    dotenv_path.parent.mkdir(parents=True, exist_ok=True)
+    dotenv_path.write_text("\n".join(rendered) + "\n", encoding="utf-8")
+    return StepResult(name, "installed", f"set {', '.join(changed)} in {dotenv_path.name}")

@@ -363,7 +363,8 @@ def test_changelog_references_issue_1(changelog_text: str) -> None:
 
 
 def test_claude_md_exists(repo_root: pathlib.Path) -> None:
-    assert (repo_root / "CLAUDE.md").is_file()
+    assert (repo_root / "AGENTS.md").is_file()
+    assert not (repo_root / "CLAUDE.md").exists()
 
 
 @pytest.mark.parametrize(
@@ -376,13 +377,13 @@ def test_claude_md_exists(repo_root: pathlib.Path) -> None:
     ],
 )
 def test_claude_md_references(claude_md_text: str, ref: str) -> None:
-    assert ref in claude_md_text, f"CLAUDE.md missing required reference: {ref!r}"
+    assert ref in claude_md_text, f"AGENTS.md missing required reference: {ref!r}"
 
 
 def test_claude_md_is_pointer_only(claude_md_text: str) -> None:
     lines = claude_md_text.splitlines()
     assert len(lines) < 60, (
-        f"CLAUDE.md has {len(lines)} lines — likely duplicating steering content"
+        f"AGENTS.md has {len(lines)} lines — likely duplicating steering content"
     )
 
 

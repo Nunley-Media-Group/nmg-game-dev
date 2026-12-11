@@ -9,7 +9,12 @@ from typing import Any
 
 import pytest
 
-from nmg_game_dev.onboard.settings import merge_env, merge_session_hooks
+from nmg_game_dev.onboard.settings import (
+    merge_antigravity_session_hooks,
+    merge_dotenv,
+    merge_env,
+    merge_session_hooks,
+)
 
 TEMPLATE: dict[str, Any] = {
     "hooks": {
@@ -207,3 +212,40 @@ def test_equal_or_higher_timeout_is_unchanged(tmp_path: Path, timeout: int) -> N
 
     assert result.status == "unchanged"
     assert settings.read_text() == before
+
+
+def test_merge_antigravity_session_hooks_merges_idempotently(tmp_path: Path) -> None:
+    template = _write(
+        tmp_path / "template.json",
+        {"SessionStart": [{"command": 'bash "../scripts/start-blender-mcp.sh"'}]},
+    )
+    hooks_path = tmp_path / ".agents" / "hooks.json"
+    _write(hooks_path, {"PreToolUse": [{"matcher": "x", "command": "y"}]})
+
+    first = merge_antigravity_session_hooks("antigravity_hooks", hooks_path, template)
+    second = merge_antigravity_session_hooks("antigravity_hooks", hooks_path, template)
+
+    assert (first.status, second.status) == ("installed", "unchanged")
+    data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    assert data["PreToolUse"] == [{"matcher": "x", "command": "y"}]
+    assert data["SessionStart"] == [{"command": 'bash "../scripts/start-blender-mcp.sh"'}]
+
+
+def test_merge_dotenv_sets_keys_idempotently_and_preserves_other_lines(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env.local"
+    env_file.write_text("# comment\nFOO=bar\nHF_HOME=/old\n", encoding="utf-8")
+
+    first = merge_dotenv(
+        "texture_env_local",
+        env_file,
+        {"TEXTURE_GEN_MODELS_DIR": "/models", "HF_HOME": "/models/hf-cache"},
+    )
+    before = env_file.read_text(encoding="utf-8")
+    second = merge_dotenv(
+        "texture_env_local",
+        env_file,
+        {"TEXTURE_GEN_MODELS_DIR": "/models", "HF_HOME": "/models/hf-cache"},
+    )
+
+    assert (first.status, second.status) == ("installed", "unchanged")
+    assert "# comment\nFOO=bar\nHF_HOME=/models/hf-cache\nTEXTURE_GEN_MODELS_DIR=/models\n" == before

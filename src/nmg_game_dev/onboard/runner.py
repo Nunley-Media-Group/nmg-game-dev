@@ -42,7 +42,7 @@ from nmg_game_dev.onboard.instructions import upsert_block
 from nmg_game_dev.onboard.lfs import ensure_gitattributes_lfs, ensure_lfs_hooks
 from nmg_game_dev.onboard.report import StepResult
 from nmg_game_dev.onboard.secrets_hook import ensure_precommit_hook, ensure_secret_scanner
-from nmg_game_dev.onboard.settings import merge_env, merge_session_hooks
+from nmg_game_dev.onboard.settings import merge_antigravity_session_hooks, merge_dotenv, merge_env, merge_session_hooks
 from nmg_game_dev.onboard.textures import REQUIRED_FREE_BYTES, install_models, missing_models
 from nmg_game_dev.texture.paths import HF_HOME_NAME, MODELS_DIR_ENV
 
@@ -53,6 +53,7 @@ DESIGN_CONTRACT_SRC = Path("docs/design-contract.md")
 DESIGN_CONTRACT_DST = "docs/nmg-game-dev/design-contract.md"
 DESIGN_DIR_REL = "docs/design"
 HOOK_TEMPLATE = Path("templates/consumer/.claude/settings.json")
+ANTIGRAVITY_HOOK_TEMPLATE = Path("templates/consumer/.agents/hooks.json")
 GODOT_ADDON_SRC = Path("plugins/nmg-game-dev-godot-addon/addons/nmg_game_dev")
 GODOT_ADDON_IGNORE: tuple[str, ...] = ("tests",)
 BLENDER_ADDON_MANIFEST = Path("plugins/nmg-game-dev-blender-addon/blender_manifest.toml")
@@ -64,6 +65,7 @@ REQUIRED_FRAMEWORK: tuple[Path, ...] = (
     ASSET_CONTRACT_SRC,
     DESIGN_CONTRACT_SRC,
     HOOK_TEMPLATE,
+    ANTIGRAVITY_HOOK_TEMPLATE,
     GODOT_ADDON_SRC / "plugin.cfg",
     BLENDER_ADDON_MANIFEST,
     SECRETS_SCANNER_SRC,
@@ -114,7 +116,7 @@ def _check_framework(framework: Path) -> None:
         raise OnboardError(
             "onboard.framework_incomplete",
             f"The framework at {framework} is missing: {', '.join(missing)}.",
-            "Set CLAUDE_PLUGIN_ROOT to a complete nmg-game-dev checkout, or reinstall the plugin.",
+            "Set PLUGIN_ROOT or CLAUDE_PLUGIN_ROOT to a complete nmg-game-dev checkout, or reinstall the plugin.",
         )
 
 
@@ -222,6 +224,13 @@ def run_onboard(
         )
     )
     results.append(
+        merge_antigravity_session_hooks(
+            "antigravity_hooks",
+            target / ".agents" / "hooks.json",
+            framework / ANTIGRAVITY_HOOK_TEMPLATE,
+        )
+    )
+    results.append(
         sync_file(
             framework / ASSET_CONTRACT_SRC,
             target,
@@ -240,7 +249,7 @@ def run_onboard(
         )
     )
     results.append(_design_dir(target))
-    for filename, create in (("CLAUDE.md", True), ("AGENTS.md", False)):
+    for filename, create in (("AGENTS.md", True), ("CLAUDE.md", False)):
         block = upsert_block(f"agent_instructions:{filename}", target / filename, create=create)
         if block is not None:
             results.append(block)
@@ -275,6 +284,16 @@ def run_onboard(
         merge_env(
             "texture_env",
             target / ".claude" / "settings.local.json",
+            {
+                MODELS_DIR_ENV: str(models_root),
+                "HF_HOME": str(models_root / HF_HOME_NAME),
+            },
+        )
+    )
+    results.append(
+        merge_dotenv(
+            "texture_env_local",
+            target / ".env.local",
             {
                 MODELS_DIR_ENV: str(models_root),
                 "HF_HOME": str(models_root / HF_HOME_NAME),

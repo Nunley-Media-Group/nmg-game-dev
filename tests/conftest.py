@@ -63,8 +63,13 @@ def changelog_text() -> str:
 
 
 @pytest.fixture(scope="session")
+def agents_md_text() -> str:
+    return (REPO_ROOT / "AGENTS.md").read_text()
+
+
+@pytest.fixture(scope="session")
 def claude_md_text() -> str:
-    return (REPO_ROOT / "CLAUDE.md").read_text()
+    return (REPO_ROOT / "AGENTS.md").read_text()
 
 
 @pytest.fixture(scope="session")

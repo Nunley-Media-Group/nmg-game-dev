@@ -73,7 +73,7 @@ Feature: Onboard a consumer game project
     Given the repository
     When docs/onboarding is read
     Then index.md links to first-asset.md, first-ship.md, upgrading.md, and texture-models.md
-    And CLAUDE.md and README.md link to docs/onboarding/index.md
+    And AGENTS.md and README.md link to docs/onboarding/index.md
 
   @SCN011
   Scenario: The onboard-consumer skill is the entry point

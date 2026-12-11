@@ -28,9 +28,9 @@ names only.
    publish to a store.
 2. For a plan without exporting, run the dry run. It prints each planned command with a `DRY-RUN:`
    prefix (secrets as `***`), runs no Godot, and writes `release/<platform>/DRY-RUN.txt`:
-   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.ship <target> --project game/project.godot --dry-run`
+   `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.ship <target> --project game/project.godot --dry-run`
 3. To ship, run:
-   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.ship <target> --project game/project.godot`
+   `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.ship <target> --project game/project.godot`
    Add `--release-dir <dir>` only when the developer names one. The release folder defaults to
    `release/` at the consumer root, beside `game/`.
    Pass `--bump major|minor|patch` or `--version X.Y.Z` only when the developer names a version

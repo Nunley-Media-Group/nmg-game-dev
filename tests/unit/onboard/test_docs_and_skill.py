@@ -95,7 +95,7 @@ def test_docs_and_skill_describe_the_godot_setup() -> None:
 
 
 def test_claude_readme_and_template_readme_link_the_index() -> None:
-    for relative in ("CLAUDE.md", "README.md", "templates/consumer/README.md"):
+    for relative in ("AGENTS.md", "README.md", "templates/consumer/README.md"):
         text = (REPO / relative).read_text(encoding="utf-8")
         assert "docs/onboarding/index.md" in text, relative
 
@@ -112,7 +112,7 @@ def test_skill_frontmatter_matches_the_contract() -> None:
 def test_skill_flow_runs_the_install_and_asks_the_disk() -> None:
     text = SKILL.read_text(encoding="utf-8")
     assert "python -m nmg_game_dev.onboard install" in text
-    assert "AskUserQuestion" in text and "fits_models" in text
+    assert "fits_models" in text
     assert "NMG_SDLC_AUTOPILOT=1" in text and "TEXTURE_GEN_MODELS_DIR" in text
     assert "--refresh" in text
     assert (SKILL.parent / "references" / "install-steps.md").is_file()

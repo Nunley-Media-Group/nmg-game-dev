@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Final
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
-_ROOT_FILES: Final[tuple[str, ...]] = ("pyproject.toml", "uv.lock", "VERSION", "CLAUDE.md")
+_ROOT_FILES: Final[tuple[str, ...]] = ("pyproject.toml", "uv.lock", "VERSION", "AGENTS.md")
 _SKIP_WHEN_COPYING = shutil.ignore_patterns(".venv", "__pycache__", ".pytest_cache", "*.egg-info")
 
 

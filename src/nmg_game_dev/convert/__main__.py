@@ -54,7 +54,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.project is not None:
         project = args.project
     else:
-        raw = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
+        raw = (os.environ.get("PROJECT_DIR") or os.environ.get("CLAUDE_PROJECT_DIR") or "").strip()
         project = Path(raw) if raw else Path.cwd()
     if not project.is_dir():
         print(f"error: --project {project} is not a directory", file=sys.stderr)
