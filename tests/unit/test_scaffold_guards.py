@@ -20,6 +20,7 @@ import tomllib
 from typing import Any
 
 import pytest
+import yaml
 from _scaffold_contract import (
     BANNED_SUBSTRINGS,
     BLENDER_MCP_PACKAGE,
@@ -407,3 +408,18 @@ def test_no_nmg_module_or_server_calls_elevenlabs(repo_root: pathlib.Path, banne
         if banned in path.read_text(encoding="utf-8")
     ]
     assert not offenders, f"{banned!r} found in {offenders}"
+
+
+def test_every_skill_frontmatter_is_valid_yaml(repo_root: pathlib.Path) -> None:
+    skill_files = sorted((repo_root / "skills").glob("*/SKILL.md"))
+    assert skill_files, "expected bundled skills under skills/*/SKILL.md"
+    for path in skill_files:
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith("---\n"), f"{path} missing YAML frontmatter"
+        frontmatter = text.split("---\n", 2)[1]
+        data = yaml.safe_load(frontmatter)
+        assert isinstance(data, dict), f"{path} frontmatter must parse as a mapping"
+        assert isinstance(data.get("name"), str) and data["name"], f"{path} missing string name"
+        assert isinstance(data.get("description"), str) and data["description"], (
+            f"{path} missing string description"
+        )

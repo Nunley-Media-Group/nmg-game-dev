@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.41.1] - 2026-12-11
+
+### Fixed
+
+- Quote `?`-suffixed `required_env` items and colon-containing `description` values in `SKILL.md` frontmatter (`convert-to-godot`, `finalize-asset`, `onboard-consumer`, `ship`) so strict YAML parsers and Google Antigravity load all 7 skills
+
 ## [0.41.0] - 2026-12-11
 
 ### Added
