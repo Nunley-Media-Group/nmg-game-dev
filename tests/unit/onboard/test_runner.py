@@ -37,9 +37,11 @@ HOOK_COMMANDS = ('bash "$CLAUDE_PROJECT_DIR/scripts/start-blender-mcp.sh"',)
 STEP_ORDER = [
     "scripts/start-blender-mcp.sh",
     "settings_hooks",
+    "antigravity_hooks",
     "asset_contract",
     "design_contract",
     "design_dir",
+    "agent_instructions:AGENTS.md",
     "agent_instructions:CLAUDE.md",
     "godot_project",
     "godot_addon",
@@ -49,6 +51,7 @@ STEP_ORDER = [
     "blender_addon",
     "texture_models",
     "texture_env",
+    "texture_env_local",
     "gitignore_env",
     "gitattributes_lfs",
     "git_lfs_hooks",
@@ -124,9 +127,14 @@ def test_fresh_install_installs_framework_files(
         hook["command"] for group in settings["hooks"]["SessionStart"] for hook in group["hooks"]
     ]
     assert commands == list(HOOK_COMMANDS)
+    ag_hooks = json.loads((consumer / ".agents" / "hooks.json").read_text())
+    assert ag_hooks["SessionStart"] == [{"command": 'bash "../scripts/start-blender-mcp.sh"'}]
 
     contract = consumer / "docs" / "nmg-game-dev" / "asset-contract.md"
     assert contract.read_bytes() == (framework / "docs" / "asset-contract.md").read_bytes()
+    agents_md = (consumer / "AGENTS.md").read_text()
+    assert agents_md.count("<!-- nmg-game-dev:begin -->") == 1
+    assert "docs/nmg-game-dev/asset-contract.md" in agents_md
     claude_md = (consumer / "CLAUDE.md").read_text()
     assert claude_md.count("<!-- nmg-game-dev:begin -->") == 1
     assert "docs/nmg-game-dev/asset-contract.md" in claude_md
@@ -137,18 +145,24 @@ def test_fresh_install_installs_framework_files(
     assert not (consumer / "Plugins").exists()
     local = json.loads((consumer / ".claude" / "settings.local.json").read_text())
     assert not [key for key in local["env"] if key.endswith("_API_KEY")]
+    env_local = (consumer / ".env.local").read_text(encoding="utf-8")
+    assert "TEXTURE_GEN_MODELS_DIR=" in env_local
+    assert "HF_HOME=" in env_local
     assert {r.name for r in results} >= {
         "settings_hooks",
+        "antigravity_hooks",
         "asset_contract",
         "design_contract",
         "design_dir",
         "texture_env",
+        "texture_env_local",
         "gitignore_env",
         "gitattributes_lfs",
         "git_lfs_hooks",
     }
     ignore = (consumer / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert ignore.count(".env") == 1
+    assert ignore.count(".env.local") == 1
     assert ignore.count("game/.godot/") == 1
     assert ignore.count(".nmg/") == 1
     assert not (consumer / ".env").exists(), "onboarding must never create the project .env"

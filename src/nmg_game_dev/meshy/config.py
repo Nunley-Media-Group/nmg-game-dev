@@ -14,6 +14,7 @@ from typing import Final
 from nmg_game_dev.meshy.errors import MeshyError
 
 KEY_NAME: Final = "MESHY_API_KEY"
+PROJECT_DIR_ENVS: Final[tuple[str, ...]] = ("PROJECT_DIR", "CLAUDE_PROJECT_DIR")
 PROJECT_DIR_ENV: Final = "CLAUDE_PROJECT_DIR"
 DOTENV_NAME: Final = ".env"
 REDACTED: Final = "***"
@@ -21,9 +22,12 @@ _EXPORT_PREFIX: Final = "export "
 
 
 def project_root(env: Mapping[str, str], cwd: Path) -> Path:
-    """Return ``CLAUDE_PROJECT_DIR`` when it is set, else ``cwd``."""
-    raw = env.get(PROJECT_DIR_ENV, "").strip()
-    return Path(raw) if raw else cwd
+    """Return ``PROJECT_DIR`` or ``CLAUDE_PROJECT_DIR`` when set, else ``cwd``."""
+    for var in PROJECT_DIR_ENVS:
+        raw = env.get(var, "").strip()
+        if raw:
+            return Path(raw)
+    return cwd
 
 
 def read_dotenv(path: Path) -> dict[str, str]:

@@ -11,16 +11,14 @@ not configuration used by `nmg-game-dev` itself.
 | File | Consumer destination | Purpose |
 |------|----------------------|---------|
 | `.claude/settings.json` | `<consumer>/.claude/settings.json` | Registers the Claude Code `SessionStart` hook that auto-launches Blender with its MCP server when a session starts in the consumer project |
+| `.agents/hooks.json` | `<consumer>/.agents/hooks.json` | Registers the Antigravity `SessionStart` hook (`bash "../scripts/start-blender-mcp.sh"`) that auto-launches Blender with its MCP server |
 
-The Blender MCP server itself needs no template: it ships in the plugin's root `.mcp.json`,
-which Claude Code loads automatically when the `nmg-game-dev` plugin is enabled. Godot needs
+The Blender MCP server itself needs no template: it ships in the plugin's `.mcp.json` (Claude Code and Codex) and `mcp_config.json` (Antigravity). Godot needs
 no hook or MCP server: every Godot stage runs `godot --headless` on demand.
 
 ## How templates reach a consumer project
 
-`/onboard-consumer` merges these templates into each consumer game project. It also copies
-`scripts/start-blender-mcp.sh` into the consumer's `scripts/` directory, so the `SessionStart`
-hook entry resolves.
+`/onboard-consumer` merges these templates into each consumer game project, writes `AGENTS.md` (updating `CLAUDE.md` as well if present), and records texture model paths in both `.claude/settings.local.json` and `.env.local` (both ignored by git). It also copies `scripts/start-blender-mcp.sh` into the consumer's `scripts/` directory, so the `SessionStart` hook entries resolve.
 
 ## Why the hook template lives here — not at the repo root
 

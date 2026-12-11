@@ -16,6 +16,7 @@ from typing import Final
 from nmg_game_dev.onboard.report import StepResult
 
 ENV_LINE: Final = ".env"
+ENV_LOCAL_LINE: Final = ".env.local"
 RECORDS_LINE: Final = ".nmg/"
 
 
@@ -25,13 +26,13 @@ def _variants(line: str) -> set[str]:
 
 
 def ensure_gitignore_env(name: str, path: Path, *, game_dir: str = "game") -> StepResult:
-    """Ensure the ``.gitignore`` at ``path`` ignores ``.env``, ``<game_dir>/.godot/``, ``.nmg/``.
+    """Ensure the ``.gitignore`` at ``path`` ignores ``.env``, ``.env.local``, ``<game_dir>/.godot/``, ``.nmg/``.
 
-    Return ``installed`` when a line was appended, ``unchanged`` when all three were already there.
+    Return ``installed`` when a line was appended, ``unchanged`` when all entries were already there.
     """
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     present = {line.strip() for line in text.splitlines()}
-    wanted = [ENV_LINE, f"{game_dir.rstrip('/')}/.godot/", RECORDS_LINE]
+    wanted = [ENV_LINE, ENV_LOCAL_LINE, f"{game_dir.rstrip('/')}/.godot/", RECORDS_LINE]
     missing = [line for line in wanted if not (_variants(line) & present)]
     if not missing:
         return StepResult(name, "unchanged", f"{path.name} already ignores {', '.join(wanted)}")

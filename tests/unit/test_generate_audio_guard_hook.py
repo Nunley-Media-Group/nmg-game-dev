@@ -385,3 +385,27 @@ def test_unexpected_exception_exits_zero_with_no_output(
         runpy.run_path(str(HOOK_PATH), run_name="__main__")
     assert exit_info.value.code == 0
     assert capsys.readouterr().out == ""
+
+
+def test_antigravity_protojson_denies_multi_variant_and_allows_first_single_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(STATE_ENV, str(tmp_path / "state"))
+    deny_event = json.dumps(
+        {
+            "conversationId": "c-1",
+            "toolCall": {"name": SPEECH, "args": {"generations_count": 2}},
+        }
+    )
+    deny_payload = json.loads(hook.main(deny_event))
+    assert deny_payload["decision"] == "deny"
+    assert "reason" in deny_payload
+    assert "hookSpecificOutput" not in deny_payload
+
+    allow_event = json.dumps(
+        {
+            "conversationId": "c-1",
+            "toolCall": {"name": SPEECH, "args": {"generations_count": 1}},
+        }
+    )
+    assert json.loads(hook.main(allow_event)) == {}

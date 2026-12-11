@@ -8,6 +8,8 @@ from nmg_game_dev.texture.paths import (
     install_command,
     models_dir,
     output_root,
+    project_root,
+    resolve_project_env,
     slugify,
     weights_dir,
 )
@@ -41,3 +43,21 @@ def test_slugify_is_kebab_case_and_capped() -> None:
     assert slugify("Burlap Weave, 2x!") == "burlap-weave-2x"
     assert len(slugify("word " * 40)) <= 48
     assert slugify("!!!") == "texture"
+
+
+def test_project_root_and_env_local_fallback(tmp_path: Path) -> None:
+    proj = tmp_path / "game-proj"
+    proj.mkdir()
+    assert project_root({"PROJECT_DIR": str(proj)}, tmp_path) == proj
+    (proj / ".env.local").write_text(
+        "TEXTURE_GEN_MODELS_DIR=/vols/models\nHF_HOME=/vols/models/hf-cache\n",
+        encoding="utf-8",
+    )
+    resolved = resolve_project_env({"PROJECT_DIR": str(proj)}, tmp_path)
+    assert resolved["TEXTURE_GEN_MODELS_DIR"] == "/vols/models"
+    assert resolved["HF_HOME"] == "/vols/models/hf-cache"
+    overridden = resolve_project_env(
+        {"PROJECT_DIR": str(proj), "TEXTURE_GEN_MODELS_DIR": "/explicit"},
+        tmp_path,
+    )
+    assert overridden["TEXTURE_GEN_MODELS_DIR"] == "/explicit"

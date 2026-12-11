@@ -116,15 +116,18 @@ def _hooks_merged(ctx: dict[str, Any]) -> None:
     assert settings["permissions"] == {"allow": ["Bash(ls)"]}
     commands = [h["command"] for g in settings["hooks"]["SessionStart"] for h in g["hooks"]]
     assert commands == list(HOOK_COMMANDS)
+    ag_hooks = json.loads((ctx["consumer"] / ".agents" / "hooks.json").read_text())
+    assert ag_hooks["SessionStart"] == [{"command": 'bash "../scripts/start-blender-mcp.sh"'}]
 
 
 @then("the asset contract is installed and CLAUDE.md references it once")
 def _contract_referenced(ctx: dict[str, Any]) -> None:
     contract = ctx["consumer"] / "docs" / "nmg-game-dev" / "asset-contract.md"
     assert contract.read_bytes() == (REPO_ROOT / "docs" / "asset-contract.md").read_bytes()
-    claude_md = (ctx["consumer"] / "CLAUDE.md").read_text()
-    assert claude_md.count("docs/nmg-game-dev/asset-contract.md") == 1
-    assert claude_md.count("<!-- nmg-game-dev:begin -->") == 1
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        doc = (ctx["consumer"] / name).read_text()
+        assert doc.count("docs/nmg-game-dev/asset-contract.md") == 1
+        assert doc.count("<!-- nmg-game-dev:begin -->") == 1
 
 
 @then("no .mcp.json, fixtures file, or _API_KEY variable is written")
@@ -327,7 +330,7 @@ def _lists_volumes(ctx: dict[str, Any]) -> None:
 @then("the onboard-consumer skill asks the developer to choose a qualifying volume")
 def _skill_asks(ctx: dict[str, Any]) -> None:
     text = (REPO_ROOT / "skills" / "onboard-consumer" / "SKILL.md").read_text()
-    assert "AskUserQuestion" in text and "qualifying" in text
+    assert "Ask the developer" in text and "qualifying" in text
 
 
 # --- SCN007 ------------------------------
@@ -489,9 +492,9 @@ def _index_links(ctx: dict[str, Any]) -> None:
         assert f"({guide})" in ctx["index"], guide
 
 
-@then("CLAUDE.md and README.md link to docs/onboarding/index.md")
+@then("AGENTS.md and README.md link to docs/onboarding/index.md")
 def _root_links(ctx: dict[str, Any]) -> None:
-    for name in ("CLAUDE.md", "README.md"):
+    for name in ("AGENTS.md", "README.md"):
         assert "docs/onboarding/index.md" in (ctx["repo"] / name).read_text(), name
 
 

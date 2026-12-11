@@ -46,6 +46,9 @@ def make_framework(root: Path) -> Path:
     template = root / "templates" / "consumer" / ".claude"
     template.mkdir(parents=True)
     shutil.copy(REPO_ROOT / "templates" / "consumer" / ".claude" / "settings.json", template)
+    ag_template = root / "templates" / "consumer" / ".agents"
+    ag_template.mkdir(parents=True)
+    shutil.copy(REPO_ROOT / "templates" / "consumer" / ".agents" / "hooks.json", ag_template)
     godot = root / "plugins" / "nmg-game-dev-godot-addon" / "addons" / "nmg_game_dev"
     (godot / "tests").mkdir(parents=True)
     for rel, text in GODOT_ADDON_FILES.items():

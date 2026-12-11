@@ -19,6 +19,7 @@ from pathlib import Path
 from nmg_game_dev.texture.errors import TextureGenError
 
 REQUIRED_MODULES: tuple[str, ...] = ("mflux", "mlx")
+PLUGIN_ROOT_ENVS: tuple[str, ...] = ("PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT")
 PLUGIN_ROOT_ENV = "CLAUDE_PLUGIN_ROOT"
 PROJECT_NAME = "nmg-game-dev"
 UNKNOWN_ROOT = Path("<plugin root>")
@@ -53,12 +54,13 @@ def _project_name(pyproject: Path) -> str | None:
 
 
 def plugin_root(env: Mapping[str, str] | None = None) -> Path:
-    """The nmg-game-dev project root: ``CLAUDE_PLUGIN_ROOT`` when set, else the checkout around
-    this file."""
+    """The nmg-game-dev project root: ``PLUGIN_ROOT`` or ``CLAUDE_PLUGIN_ROOT`` when set, else the
+    checkout around this file."""
     env_map = os.environ if env is None else env
-    raw = env_map.get(PLUGIN_ROOT_ENV, "").strip()
-    if raw:
-        return Path(raw).expanduser()
+    for var in PLUGIN_ROOT_ENVS:
+        raw = env_map.get(var, "").strip()
+        if raw:
+            return Path(raw).expanduser()
     for parent in Path(__file__).resolve().parents:
         if _project_name(parent / "pyproject.toml") == PROJECT_NAME:
             return parent

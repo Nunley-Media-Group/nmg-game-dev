@@ -1,8 +1,10 @@
 """PreToolUse reminder that routes Blender asset authoring to /model-asset (#130 FR3, FR4).
 
-Claude Code runs this before each ``execute_blender_code`` call. The first call in a session
-prints an ``additionalContext`` reminder; later calls for the same session print nothing. The hook
-never denies or blocks a call, and any error leaves the call alone: exit 0 with no output.
+Supports both Claude Code snake_case payloads (``session_id``) and Antigravity camelCase
+protojson payloads (``conversationId``, ``toolCall``). The first Claude Code call in a session
+prints an ``additionalContext`` reminder; later calls print nothing. Antigravity calls return
+``{}`` (Antigravity receives the reminder via ``rules/AGENTS.md``). Any error fails open: exit 0
+with no output.
 """
 
 from __future__ import annotations
@@ -39,6 +41,10 @@ def main(stdin_text: str) -> str:
         return ""
     if not isinstance(event, dict):
         return ""
+    if "toolCall" in event or "conversationId" in event:
+        # Antigravity PreToolUse protojson accepts decision/reason/overwrite/permissionOverrides
+        # only; the /model-asset rule ships in rules/AGENTS.md for Antigravity.
+        return "{}"
     session_id = event.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         return ""

@@ -20,19 +20,19 @@ in `docs/design-contract.md`.
 ## Flow
 
 1. Run sync:
-   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.design sync`
+   `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.design sync`
    Relay every line it prints, verbatim and in order. If it exits 1, the error lines name each file
    and field. Relay them, then stop. Do not run scaffold against the old backlog. Fix the files
    named, then rerun sync.
 2. Run scaffold:
-   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.design scaffold`
+   `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.design scaffold`
    Relay every line it prints, verbatim and in order, including `unchanged` and `skipped` lines.
 3. Report the outcome from the exit code. Exit 0: every item was created, unchanged, or skipped. Exit
    1: name each `error` line (`design.scaffold_failed`, `design.unknown_reference`, or
    `design.godot_project_missing`), then stop.
 
 Add `--project <dir>` to either command only when the developer names another project directory. The
-default root is `CLAUDE_PROJECT_DIR`. Scaffold never overwrites an existing file.
+default root is `${PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-.}}` (current directory). Scaffold never overwrites an existing file.
 
 Report line formats are in `docs/design-contract.md` (section 6). Never reword a line. Do not
 retry a failed item, and do not edit `backlog.json` by hand.

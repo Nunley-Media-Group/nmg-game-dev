@@ -234,7 +234,7 @@ def test_mcp_config_pinned() -> None:
     pass
 
 
-@scenario(FEATURE, "CLAUDE.md points at steering + SDLC entry (AC9)")
+@scenario(FEATURE, "AGENTS.md points at steering + SDLC entry (AC9)")
 def test_claude_md_pointers() -> None:
     pass
 
@@ -763,9 +763,9 @@ def mcp_no_repo_paths(mcp_text: str) -> None:
     )
 
 
-@given("`CLAUDE.md` at the repo root")
+@given("`AGENTS.md` at the repo root")
 def claude_md_exists(repo_root: pathlib.Path) -> None:
-    assert (repo_root / "CLAUDE.md").is_file()
+    assert (repo_root / "AGENTS.md").is_file()
 
 
 @when("a new contributor opens the repo")
@@ -774,7 +774,7 @@ def contributor_opens_repo() -> None:
 
 
 @then(
-    "`CLAUDE.md` references `steering/snippets/project-product.md`,"
+    "`AGENTS.md` references `steering/snippets/project-product.md`,"
     " `steering/snippets/project-tech.md`, and `steering/snippets/project-structure.md`"
 )
 def claude_md_references_steering(claude_md_text: str) -> None:
@@ -783,7 +783,7 @@ def claude_md_references_steering(claude_md_text: str) -> None:
         "steering/snippets/project-tech.md",
         "steering/snippets/project-structure.md",
     ):
-        assert ref in claude_md_text, f"CLAUDE.md missing reference to {ref}"
+        assert ref in claude_md_text, f"AGENTS.md missing reference to {ref}"
 
 
 @then("it mentions `/sdlc-draft-issue` as the SDLC entry point")

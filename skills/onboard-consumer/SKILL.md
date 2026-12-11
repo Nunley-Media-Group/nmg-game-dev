@@ -2,7 +2,7 @@
 name: onboard-consumer
 description: Onboard a game project to nmg-game-dev: the Godot project in game/ with the nmg_game_dev add-on and export presets, the Blender start script and hook, the Blender add-on, local texture models, and the contracts. Idempotent; re-runs report drift.
 required_mcp: []
-required_env: [CLAUDE_PLUGIN_ROOT?, CLAUDE_PROJECT_DIR?, TEXTURE_GEN_MODELS_DIR?, BLENDER_EXTENSIONS_DIR?, GODOT_BIN?, FFMPEG_BIN?, NMG_SDLC_AUTOPILOT?]
+required_env: [PLUGIN_ROOT?, CLAUDE_PLUGIN_ROOT?, PROJECT_DIR?, CLAUDE_PROJECT_DIR?, TEXTURE_GEN_MODELS_DIR?, BLENDER_EXTENSIONS_DIR?, GODOT_BIN?, FFMPEG_BIN?, NMG_SDLC_AUTOPILOT?]
 unattended_safe: true
 ---
 
@@ -22,9 +22,9 @@ from the previous engine target to Godot, use `/convert-to-godot`, which runs th
 ## Flow
 
 1. **Choose the texture models disk.** Unless `NMG_SDLC_AUTOPILOT=1`:
-   - Run `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.onboard volumes`.
+   - Run `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.onboard volumes`.
    - Keep the volumes with `fits_models: true` (at least 60 GiB free). If none qualify, say so and stop.
-   - Ask the developer with `AskUserQuestion` which qualifying volume should hold the models. Put the
+   - Ask the developer directly (or with your question tool if available) which qualifying volume should hold the models. Put the
      one with the most free space first and mark it recommended.
    - The models directory is `<chosen mount>/nmg-texture-models`.
 
@@ -32,7 +32,7 @@ from the previous engine target to Godot, use `/convert-to-godot`, which runs th
    install stops with `onboard.models_dir_missing`. Show that remediation and stop.
 
 2. **Run the install.** From the consumer root:
-   `uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.onboard install --consumer "$CLAUDE_PROJECT_DIR" --models-dir <models dir>`
+   `uv run --project "${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-<plugin-root>}}" python -m nmg_game_dev.onboard install --consumer "${PROJECT_DIR:-${CLAUDE_PROJECT_DIR:-.}}" --models-dir <models dir>`
    The Godot project lives in `game/` (`game/project.godot`). Add `--game-dir <folder>` only when the
    project keeps it somewhere else. The detailed copy, link, and merge rules are in
    `references/install-steps.md`.
@@ -75,7 +75,7 @@ from the previous engine target to Godot, use `/convert-to-godot`, which runs th
   missing. Choose another volume. Nothing in the consumer has changed.
 - `onboard.unsupported_platform` → the texture models need Apple Silicon macOS. Install the rest on
   this host by re-running with the models already present, or skip the models.
-- `onboard.framework_incomplete` → the framework root is incomplete. Check `CLAUDE_PLUGIN_ROOT`
+- `onboard.framework_incomplete` → the framework root is incomplete. Check `PLUGIN_ROOT` / `CLAUDE_PLUGIN_ROOT`
   or reinstall the plugin.
 - `onboard.git_missing` → install git, then re-run.
 - `onboard.git_lfs_missing` → install Git LFS (`brew install git-lfs`), then re-run. Nothing in the consumer has changed.

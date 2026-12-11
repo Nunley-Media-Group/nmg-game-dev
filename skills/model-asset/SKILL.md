@@ -11,7 +11,7 @@ unattended_safe: true
 Models one asset freeform in the open Blender session, through `execute_blender_code` and `look`.
 It runs an autonomous loop: plan, block out, inspect the geometry numerically and from rendered
 views, fix each blocking finding with a small edit, and repeat until the checks pass. Use it when a
-developer asks Claude to model an asset in Blender, before `/finalize-asset` bakes and imports it.
+developer models an asset in Blender, before `/finalize-asset` bakes and imports it.
 
 This skill is asset-type agnostic. The plan comes from the developer's description and the asset's
 real-world size; no per-asset recipe applies. Rules that hold for every asset live in
