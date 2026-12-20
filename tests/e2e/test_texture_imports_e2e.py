@@ -1,10 +1,13 @@
-"""Real headless Godot VRAM texture import test (#329).
+"""Real headless Godot texture import test (#329, #332).
 
-Builds a minimal glTF 2.0 ``Crate.glb`` with embedded ``T_Crate_Body_BC`` and ``T_Crate_Body_N``
-PNGs plus matching sidecar PNGs, runs ``import_variants`` with a real ``godot --headless`` binary,
-and verifies that both the separate PNGs AND Godot's extracted copies import with
-``vram_texture: true``, ``imported_formats: ["s3tc_bptc", "etc2_astc"]``, ``compress/mode=2``,
-``mipmaps/generate=true``, and ``compress/normal_map=1`` on ``N``.
+Verifies against real headless Godot that:
+1. An external-URI ``Crate.glb`` imported by ``import_variants`` produces ZERO extracted copies,
+   binds every material texture directly to ``res://.../T_Crate_Body_{BC,N,ORM}.png``, removes any
+   legacy extracted copies left behind by an earlier version, and applies #329's VRAM settings
+   (``vram_texture: true``, ``imported_formats: ["s3tc_bptc", "etc2_astc"]``, ``compress/mode=2``,
+   ``mipmaps/generate=true``, and ``compress/normal_map=1`` on ``N``).
+2. ``refresh_texture_imports`` still compresses legacy extracted copies in an asset that has not
+   yet been re-finalized (without deleting files).
 """
 
 from __future__ import annotations
@@ -13,11 +16,13 @@ import json
 import struct
 import zlib
 from pathlib import Path
+from typing import Any
 
 from nmg_game_dev.godot.binary import resolve_godot
 from nmg_game_dev.godot.import_asset import import_variants
 from nmg_game_dev.godot.project import parse_config
 from nmg_game_dev.godot.runner import SubprocessGodotRunner
+from nmg_game_dev.godot.textures import refresh_texture_imports
 
 
 def _png_1x1(rgba: tuple[int, int, int, int]) -> bytes:
@@ -36,17 +41,31 @@ def _pad(data: bytes, fill: bytes = b"\x00") -> bytes:
     return data + fill * (-len(data) % 4)
 
 
-def _textured_crate_glb(bc: bytes, nrm: bytes) -> bytes:
+def _textured_crate_glb(bc: bytes, nrm: bytes, orm: bytes, *, external: bool) -> bytes:
     pos = struct.pack("<9f", -0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0, 0.0)
     uv = struct.pack("<6f", 0.0, 0.0, 1.0, 0.0, 0.0, 1.0)
     idx = struct.pack("<3H", 0, 1, 2)
-    raw_views = [pos, uv, idx, bc, nrm]
+    raw_views = [pos, uv, idx]
     views = []
     offset = 0
     for view in raw_views:
         views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(view)})
         offset += len(_pad(view))
-    binary = b"".join(_pad(view) for view in raw_views)
+    chunks = [_pad(view) for view in raw_views]
+    images: list[dict[str, Any]] = []
+    for name, img in (
+        ("T_Crate_Body_BC", bc),
+        ("T_Crate_Body_N", nrm),
+        ("T_Crate_Body_ORM", orm),
+    ):
+        if external:
+            images.append({"name": name, "uri": f"{name}.png"})
+        else:
+            views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(img)})
+            chunks.append(_pad(img))
+            offset += len(_pad(img))
+            images.append({"name": name, "mimeType": "image/png", "bufferView": len(views) - 1})
+    binary = b"".join(chunks)
     doc = {
         "asset": {"version": "2.0"},
         "scene": 0,
@@ -67,15 +86,16 @@ def _textured_crate_glb(bc: bytes, nrm: bytes) -> bytes:
         "materials": [
             {
                 "name": "M_Crate_Body",
-                "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+                "pbrMetallicRoughness": {
+                    "baseColorTexture": {"index": 0},
+                    "metallicRoughnessTexture": {"index": 2},
+                },
                 "normalTexture": {"index": 1},
+                "occlusionTexture": {"index": 2},
             }
         ],
-        "textures": [{"source": 0}, {"source": 1}],
-        "images": [
-            {"name": "T_Crate_Body_BC", "mimeType": "image/png", "bufferView": 3},
-            {"name": "T_Crate_Body_N", "mimeType": "image/png", "bufferView": 4},
-        ],
+        "textures": [{"source": 0}, {"source": 1}, {"source": 2}],
+        "images": images,
         "buffers": [{"byteLength": len(binary)}],
         "bufferViews": views,
         "accessors": [
@@ -102,13 +122,14 @@ def _textured_crate_glb(bc: bytes, nrm: bytes) -> bytes:
     )
 
 
-def test_real_godot_compresses_contract_and_extracted_textures(tmp_path: Path) -> None:
+def test_real_godot_single_texture_import_and_legacy_refresh(tmp_path: Path) -> None:
     (tmp_path / "project.godot").write_text(
         'config_version=5\n\n[application]\n\nconfig/name="TexTest"\n', encoding="utf-8"
     )
     bc = _png_1x1((200, 100, 50, 255))
     nrm = _png_1x1((128, 128, 255, 255))
-    glb = _textured_crate_glb(bc, nrm)
+    orm = _png_1x1((255, 180, 0, 255))
+    glb = _textured_crate_glb(bc, nrm, orm, external=True)
     meshes = [
         {
             "name": "Crate",
@@ -124,6 +145,12 @@ def test_real_godot_compresses_contract_and_extracted_textures(tmp_path: Path) -
         (folder / "Crate.glb").write_bytes(glb)
         (folder / "T_Crate_Body_BC.png").write_bytes(bc)
         (folder / "T_Crate_Body_N.png").write_bytes(nrm)
+        (folder / "T_Crate_Body_ORM.png").write_bytes(orm)
+        # Seed legacy extracted copies to verify cleanup on real Godot import too.
+        (folder / "Crate_T_Crate_Body_BC.png").write_bytes(bc)
+        (folder / "Crate_T_Crate_Body_BC.png.import").write_text(
+            '[remap]\nimporter="texture"\n', encoding="utf-8"
+        )
         (folder / "nmg-asset.json").write_text(
             json.dumps(
                 {
@@ -138,20 +165,29 @@ def test_real_godot_compresses_contract_and_extracted_textures(tmp_path: Path) -
         )
         folders[variant] = folder
 
-    import_variants(
-        SubprocessGodotRunner(resolve_godot()),
+    godot = SubprocessGodotRunner(resolve_godot())
+    result = import_variants(
+        godot,
         tmp_path,
         name="Crate",
         variant_dirs=folders,
         asset_class="standard_prop",
     )
 
-    for folder in folders.values():
+    for variant, folder in folders.items():
+        assert len(result[variant]["removed_files"]) == 2
+        assert not [p for p in folder.iterdir() if p.name.startswith("Crate_T_")]
+        folder_res = f"res://assets/Props/Crate/{variant}"
+        probed_tex = result[variant]["textures"]["Crate"][0]["textures"]
+        assert probed_tex["albedo"] == f"{folder_res}/T_Crate_Body_BC.png"
+        assert probed_tex["normal"] == f"{folder_res}/T_Crate_Body_N.png"
+        assert probed_tex["roughness"] == f"{folder_res}/T_Crate_Body_ORM.png"
+        assert probed_tex["metallic"] == f"{folder_res}/T_Crate_Body_ORM.png"
+        assert probed_tex["ao"] == f"{folder_res}/T_Crate_Body_ORM.png"
         for name, expected_normal in (
             ("T_Crate_Body_BC.png", "0"),
             ("T_Crate_Body_N.png", "1"),
-            ("Crate_T_Crate_Body_BC.png", "0"),
-            ("Crate_T_Crate_Body_N.png", "1"),
+            ("T_Crate_Body_ORM.png", "0"),
         ):
             text = (folder / f"{name}.import").read_text(encoding="utf-8")
             parsed = parse_config(text)
@@ -161,3 +197,26 @@ def test_real_godot_compresses_contract_and_extracted_textures(tmp_path: Path) -
             assert parsed[("params", "mipmaps/generate")] == "true", name
             assert '"vram_texture": true' in text, name
             assert '"s3tc_bptc"' in text and '"etc2_astc"' in text, name
+
+    # Legacy refresh (not re-finalized) still compresses extracted copies without deleting them.
+    legacy = tmp_path / "assets" / "Props" / "Legacy"
+    (legacy / "nmg-variants.json").parent.mkdir(parents=True, exist_ok=True)
+    (legacy / "nmg-variants.json").write_text("{}", encoding="utf-8")
+    legacy_desk = legacy / "Desktop"
+    legacy_desk.mkdir()
+    (legacy_desk / "Legacy.glb").write_bytes(_textured_crate_glb(bc, nrm, orm, external=False))
+    (legacy_desk / "T_Crate_Body_BC.png").write_bytes(bc)
+    (legacy_desk / "T_Crate_Body_N.png").write_bytes(nrm)
+    (legacy_desk / "T_Crate_Body_ORM.png").write_bytes(orm)
+    refresh_texture_imports(
+        tmp_path,
+        assets=[{"category": "Props", "collection": "Legacy"}],
+        export_root=tmp_path / "assets",
+        runner=godot,
+    )
+    assert (legacy_desk / "Legacy_T_Crate_Body_BC.png.import").is_file()
+    parsed_legacy = parse_config(
+        (legacy_desk / "Legacy_T_Crate_Body_N.png.import").read_text(encoding="utf-8")
+    )
+    assert parsed_legacy[("params", "compress/mode")] == "2"
+    assert parsed_legacy[("params", "compress/normal_map")] == "1"
