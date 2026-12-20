@@ -139,7 +139,7 @@ def _skill_body(state: dict[str, Any]) -> None:
 @when("its import step is read")
 def _import_step(state: dict[str, Any]) -> None:
     skill: str = state["skill"]
-    start = skill.index("7. **Download and import.**")
+    start = skill.index("8. **Save and import.**")
     end = skill.index("## Failure modes and remediation")
     state["step"] = skill[start:end]
 
