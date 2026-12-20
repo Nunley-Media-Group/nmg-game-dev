@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.50.2] - 2026-12-20
+
+### Bug Fixes
+
+- Fixed screenshot captures closing abruptly without letting the game clean up or finish stopping audio. Captures now give the game a moment to save and shut down cleanly, free the active scene, keep the same pass and failure outcomes, and report any leftover shutdown warnings without failing the capture. (#331)
+
 ## [0.50.1] - 2026-12-20
 
 ### Bug Fixes
