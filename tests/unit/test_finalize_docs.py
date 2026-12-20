@@ -150,6 +150,7 @@ def test_the_contract_error_table_lists_every_import_code_with_a_remediation() -
         "finalize.clip_loop_invalid",
         "import_anims.failed",
         "audio.ffmpeg_not_found",
+        "audio.encoder_missing",
     }
     assert set(rows) == expected
     for code, row in rows.items():

@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.62.1] - 2026-12-20
+
+### Bug Fixes
+
+- Fixed onboarding and project conversion accepting an ffmpeg build that cannot encode Ogg Vorbis. Both checks now inspect available encoders, report missing encoders distinctly from a missing binary, and point developers to the full Homebrew build with the required override variable. (#310)
+
 ## [0.62.0] - 2026-12-20
 
 ### Features

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from nmg_game_dev.audio.errors import AudioError
 from nmg_game_dev.convert import __main__ as convert_cli
 from nmg_game_dev.convert import runner as convert_runner
 from nmg_game_dev.convert.plan import AssetItem, AudioItem, ConversionPlan
@@ -1018,3 +1019,30 @@ def test_default_import_wav_resume_checks_derived_loop_flag(
         "godot_asset": "res://assets/Audio/EngineLoop.wav"
     }
     assert seen == [(tmp_path, "sfx", "EngineLoop", True)]
+
+
+def test_run_convert_dry_run_fails_preflight_before_writing_when_music_lacks_libvorbis(
+    consumer: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#310 AC3: dry-run convert fails preflight before onboarding or writing."""
+    bad = tmp_path / "bad-ffmpeg"
+    bad.write_text("#!/bin/sh\necho ' A..... aac AAC'\nexit 0\n", encoding="utf-8")
+    bad.chmod(0o755)
+    monkeypatch.setenv("FFMPEG_BIN", str(bad))
+    monkeypatch.setattr("nmg_game_dev.godot.binary.resolve_godot", lambda: Path("/fake/godot"))
+    monkeypatch.setattr(
+        "nmg_game_dev.pipeline.blender_proc.resolve_blender", lambda: Path("/fake/blender")
+    )
+    fakes = Collaborators()
+    with pytest.raises(AudioError) as caught:
+        run_convert(
+            consumer,
+            dry_run=True,
+            onboard=fakes.onboard,
+            list_collections=fakes.list_collections,
+        )
+    assert caught.value.code == "audio.encoder_missing"
+    assert "libvorbis" in caught.value.message
+    assert "brew install ffmpeg-full" in caught.value.remediation
+    assert fakes.onboard_calls == []
+    assert not (consumer / ".nmg").exists()
