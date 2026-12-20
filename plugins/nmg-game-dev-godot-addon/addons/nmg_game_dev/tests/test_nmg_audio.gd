@@ -122,7 +122,10 @@ func _clear_extra_buses() -> void:
 
 
 func _check_db_eq(actual: float, expected: float, label: String) -> void:
-	check(absf(actual - expected) < 0.001, "%s: expected %f dB, got %f dB" % [label, expected, actual])
+	check(
+		absf(actual - expected) < 0.001,
+		"%s: expected %f dB, got %f dB" % [label, expected, actual],
+	)
 
 
 func _remove_saved_volumes() -> void:
@@ -156,6 +159,7 @@ func test_component_has_the_six_methods() -> void:
 
 
 func test_missing_sound_plays_nothing_and_warns_once() -> void:
+	var saved_buses: Array[Dictionary] = _snapshot_buses()
 	var audio: Node = await _add(_audio(_table({})))
 	take_warnings()
 	audio.sfx("NotYetImported", Vector3(1, 0, 0))
@@ -166,9 +170,11 @@ func test_missing_sound_plays_nothing_and_warns_once() -> void:
 		check(warnings[0].contains("NotYetImported"), "the warning names the sound: %s" % warnings[0])
 	check_eq(_playing_count(audio), 0, "nothing plays")
 	await _discard(audio)
+	_restore_buses(saved_buses)
 
 
 func test_music_repeat_crossfade_loop_and_stinger_duck() -> void:
+	var saved_buses: Array[Dictionary] = _snapshot_buses()
 	var a_path: String = _save_wav("A")
 	var b_path: String = _save_wav("B")
 	var s_path: String = _save_wav("S")
@@ -205,11 +211,13 @@ func test_music_repeat_crossfade_loop_and_stinger_duck() -> void:
 	s_player.finished.emit()
 	check_eq(b_player.volume_db, base_db, "the music returns when S finishes")
 	await _discard(audio)
+	_restore_buses(saved_buses)
 
 
 ## Let the streams really end, rather than emitting finished by hand: headless Godot mixes through
 ## its dummy audio driver, so a 0.2 s sound finishes in real time.
 func test_music_loops_and_the_duck_ends_when_the_streams_really_end() -> void:
+	var saved_buses: Array[Dictionary] = _snapshot_buses()
 	var m_path: String = _save_wav("RealEndMusic")
 	var s_path: String = _save_wav("RealEndStinger")
 	var audio: Node = await _add(_audio(_table({"M": m_path, "S": s_path})))
@@ -218,6 +226,7 @@ func test_music_loops_and_the_duck_ends_when_the_streams_really_end() -> void:
 	check(m_player != null and m_player.playing, "M plays")
 	if m_player == null:
 		await _discard(audio)
+		_restore_buses(saved_buses)
 		return
 	var base_db: float = m_player.volume_db
 	var m_ends: Array[int] = [0]
@@ -237,6 +246,7 @@ func test_music_loops_and_the_duck_ends_when_the_streams_really_end() -> void:
 		check(s_ends[0] > 0, "S reached its end within %s s" % REAL_END_TIMEOUT_S)
 	check_eq(m_player.volume_db, base_db, "the music returns when S really ends")
 	await _discard(audio)
+	_restore_buses(saved_buses)
 
 
 func test_volumes_persist_to_a_new_component() -> void:
@@ -360,6 +370,7 @@ func test_new_volumes_reach_the_sfx_ui_and_positional_sounds_playing_now() -> vo
 
 
 func test_music_change_fades_over_crossfade_seconds() -> void:
+	var saved_buses: Array[Dictionary] = _snapshot_buses()
 	var a_path: String = _save_wav("FadeA")
 	var b_path: String = _save_wav("FadeB")
 	var audio: Node = _audio(_table({"FadeA": a_path, "FadeB": b_path}))
@@ -379,9 +390,11 @@ func test_music_change_fades_over_crossfade_seconds() -> void:
 	check(a_player != null and a_player.volume_db < -40.0, "A has faded out")
 	check(a_player != null and not a_player.playing, "A stops after its fade")
 	await _discard(audio)
+	_restore_buses(saved_buses)
 
 
 func test_region_music_plays_the_theme_of_the_current_scene() -> void:
+	var saved_buses: Array[Dictionary] = _snapshot_buses()
 	var theme_path: String = _save_wav("ForestTheme")
 	var table: Resource = _table({"ForestTheme": theme_path}, {"Forest": "ForestTheme"})
 	var audio: Node = await _add(_audio(table))
@@ -396,6 +409,7 @@ func test_region_music_plays_the_theme_of_the_current_scene() -> void:
 	_tree().root.remove_child(scene)
 	scene.free()
 	await _discard(audio)
+	_restore_buses(saved_buses)
 
 
 func test_ready_ensures_master_music_and_sfx_buses() -> void:
@@ -412,6 +426,9 @@ func test_ready_ensures_master_music_and_sfx_buses() -> void:
 		check_eq(AudioServer.get_bus_send(music_idx), &"Master", "Music sends to Master")
 	if sfx_idx >= 0:
 		check_eq(AudioServer.get_bus_send(sfx_idx), &"Master", "SFX sends to Master")
+	var count_before: int = AudioServer.bus_count
+	NmgAudioScript.ensure_buses()
+	check_eq(AudioServer.bus_count, count_before, "ensure_buses is idempotent")
 	await _discard(audio)
 	_restore_buses(saved_buses)
 
@@ -528,12 +545,13 @@ func test_stinger_ducking_leaves_music_bus_volume_unchanged() -> void:
 
 func test_missing_bus_falls_back_to_master_and_warns_once() -> void:
 	var saved_buses: Array[Dictionary] = _snapshot_buses()
+	_remove_saved_volumes()
 	var m_path: String = _save_wav("MissBusM1")
 	var m2_path: String = _save_wav("MissBusM2")
 	var s_path: String = _save_wav("MissBusS1")
 	var st_path: String = _save_wav("MissBusSt")
 	var table: Resource = _table({"M1": m_path, "M2": m2_path, "S1": s_path, "St": st_path})
-	var audio: Node = await _add(_audio(table))
+	var audio: Node = await _add(_audio(table, SETTINGS_PATH))
 	_clear_extra_buses()
 	take_warnings()
 	audio.music("M1")
@@ -542,6 +560,7 @@ func test_missing_bus_falls_back_to_master_and_warns_once() -> void:
 	audio.ui("S1")
 	audio.sfx("S1", Vector3(1, 0, 0))
 	audio.stinger("St")
+	audio.set_volumes(0.5, 0.25, 0.75)
 	var warnings: PackedStringArray = take_warnings()
 	check_eq(warnings.size(), 2, "one warning each for missing Music and SFX: %s" % [warnings])
 	var saw_music: bool = false
@@ -554,16 +573,26 @@ func test_missing_bus_falls_back_to_master_and_warns_once() -> void:
 			saw_sfx = true
 	check(saw_music, "warning names Music")
 	check(saw_sfx, "warning names SFX")
+	_check_db_eq(
+		AudioServer.get_bus_volume_db(AudioServer.get_bus_index(&"Master")),
+		linear_to_db(0.5),
+		"Master volume updates even when Music and SFX are missing",
+	)
 	check_eq(_player_for(audio, load(m2_path)).bus, &"Master", "music falls back to Master")
 	check_eq(_player_for(audio, load(st_path)).bus, &"Master", "stinger falls back to Master")
 	for child: Node in audio.get_children():
 		if child is AudioStreamPlayer3D:
-			check_eq((child as AudioStreamPlayer3D).bus, &"Master", "positional sfx falls back to Master")
+			check_eq(
+				(child as AudioStreamPlayer3D).bus,
+				&"Master",
+				"positional sfx falls back to Master",
+			)
 	for child: Node in audio.get_children():
 		var player: AudioStreamPlayer = child as AudioStreamPlayer
 		if player != null and player.stream == load(s_path):
 			check_eq(player.bus, &"Master", "pooled/ui sfx falls back to Master")
 	await _discard(audio)
+	_remove_saved_volumes()
 	_restore_buses(saved_buses)
 
 
