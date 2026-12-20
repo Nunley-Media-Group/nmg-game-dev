@@ -568,3 +568,100 @@ def _docs_describe_inferred_audio(state: dict[str, Any]) -> None:
     assert "/convert-to-godot" in docs["docs/design-contract.md"]
     assert "/convert-to-godot" in docs["docs/skills/design.md"]
     assert "Refreshed audio tables" in docs["docs/skills/convert-to-godot.md"]
+
+
+# --- Project nmg-budgets.json parity (#308 AC1-AC4) ----------------------------------------------
+
+
+@scenario(FEATURE, "Convert honors the project nmg-budgets.json from another working directory")
+def test_308_convert_honors_project_budgets_from_other_cwd() -> None:
+    """#308 AC1-AC4: convert resolves <root>/nmg-budgets.json regardless of cwd and matches finalize."""
+
+
+@given(
+    "a hero_prop asset with a 38216-triangle Mobile mesh and a project directory with no nmg-budgets.json"
+)
+def _hero_prop_without_budgets(state: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from nmg_game_dev.convert.plan import AssetItem
+
+    project: Path = state["tmp"] / "BudgetGame"
+    elsewhere: Path = state["tmp"] / "OtherDir"
+    elsewhere.mkdir(parents=True, exist_ok=True)
+    blend = project / "SourceArt" / "Props" / "GrandArch.blend"
+    blend.parent.mkdir(parents=True, exist_ok=True)
+    blend.write_bytes(b"blend")
+    monkeypatch.delenv("PROJECT_DIR", raising=False)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.chdir(elsewhere)
+    state["project"] = project
+    state["item"] = AssetItem("Props", "GrandArch", "hero_prop", blend)
+    state["tris"] = 38_216
+
+
+@when("convert builds and runs the finalize request from another working directory")
+def _run_convert_budget_check(state: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from nmg_game_dev.pipeline.request import FinalizeRequest
+    from tests.unit.convert.test_convert_budgets_regression import _load_budgets
+
+    budgets = _load_budgets()
+    captured: list[FinalizeRequest] = []
+
+    def fake_finalize(request: FinalizeRequest) -> dict[str, int]:
+        captured.append(request)
+        limit = budgets.resolve_budget(
+            request.asset_class, budgets_path=request.budgets_path, variant="mobile"
+        )["tris"]
+        if state["tris"] > limit:
+            raise PipelineError(
+                code="variants.budget_unreachable",
+                message=f"Mobile mesh has {state['tris']} tris > {limit} limit.",
+                remediation="Raise the Mobile tris budget in nmg-budgets.json.",
+                stage="variants",
+            )
+        return {"tris": state["tris"], "limit": limit}
+
+    monkeypatch.setattr("nmg_game_dev.pipeline.finalize", fake_finalize)
+    state["captured"] = captured
+    state["fake_finalize"] = fake_finalize
+    try:
+        convert_runner.default_finalize(
+            state["item"], state["project"] / "game" / "assets", project_dir=state["project"]
+        )
+        state["budget_error"] = None
+    except PipelineError as error:
+        state["budget_error"] = error
+
+
+@then(
+    "the request has no budgets file and fails variants.budget_unreachable against the 10000-triangle default"
+)
+def _fails_without_budgets(state: dict[str, Any]) -> None:
+    assert state["captured"][-1].budgets_path is None
+    error = state["budget_error"]
+    assert isinstance(error, PipelineError)
+    assert error.code == "variants.budget_unreachable"
+    assert "38216" in error.message and "10000" in error.message
+
+
+@then(
+    "after adding hero_prop tris 40000 to the project nmg-budgets.json convert passes with the same budgets path as finalize"
+)
+def _passes_with_override_and_matches_finalize(state: dict[str, Any]) -> None:
+    from nmg_game_dev.finalize.service import build_request
+
+    project: Path = state["project"]
+    budgets_file = project / "nmg-budgets.json"
+    budgets_file.write_text(json.dumps({"hero_prop": {"tris": 40000}}) + "\n", encoding="utf-8")
+    item = state["item"]
+    result = convert_runner.default_finalize(item, project / "game" / "assets", project_dir=project)
+    direct = build_request(
+        collection=item.name,
+        category=item.category,
+        asset_class=item.asset_class,
+        export_root=project / "game" / "assets",
+        blend=item.source,
+        root=project,
+    )
+    assert result == {"tris": 38_216, "limit": 40_000}
+    assert state["captured"][-1].budgets_path == budgets_file
+    assert state["captured"][-1].budgets_path == direct.budgets_path
