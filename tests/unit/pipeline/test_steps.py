@@ -210,15 +210,31 @@ def test_import_godot_is_a_godot_step_and_the_salt_is_six() -> None:
     assert _STEP_VERSION == "6"
 
 
-def test_the_import_godot_settings_cover_collection_category_and_export_root(
+def test_the_import_godot_settings_cover_collection_category_class_and_export_root(
     tmp_path: Path,
 ) -> None:
+    from nmg_game_dev.godot.collision import COLLISION_VERSION
+    from nmg_game_dev.pipeline.steps import _COLLISION_VERSION
+
+    assert _COLLISION_VERSION == COLLISION_VERSION
     request = _request(tmp_path)
     base = settings_hash("import_godot", request, "budgets")
     moved = request.model_copy(update={"export_root": tmp_path / "elsewhere"})
     renamed = request.model_copy(update={"category": "Crates"})
+    reclassed = request.model_copy(update={"asset_class": "environment_piece"})
     assert settings_hash("import_godot", moved, "budgets") != base
     assert settings_hash("import_godot", renamed, "budgets") != base
+    assert settings_hash("import_godot", reclassed, "budgets") != base
+
+    pre_collision = {
+        "step": "import_godot",
+        "version": _STEP_VERSION,
+        "collection": request.collection,
+        "category": request.category,
+        "export_root": str(request.export_root),
+    }
+    pre_key = hashlib.sha256(json.dumps(pre_collision, sort_keys=True).encode()).hexdigest()
+    assert base != pre_key
 
 
 def test_a_bake_key_from_before_the_bake_version_bump_misses(tmp_path: Path) -> None:

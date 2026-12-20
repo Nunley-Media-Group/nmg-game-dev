@@ -577,9 +577,10 @@ class FinalizeGodot(FakeGodotRunner):
     Creating one writes ``<project>/project.godot`` when it is missing, so ``find_project`` finds it
     above an export root inside ``project``.  The default probe answers:
 
-    - ``probe_asset.gd`` echoes the probed variant's ``nmg-asset.json`` ``meshes``, so an unchanged
-      export matches.  ``mesh_edits`` maps a variant (``Desktop``/``Mobile``) to a function that
-      changes the echoed meshes, to script a mismatch.
+    - ``probe_asset.gd`` echoes the probed variant's ``nmg-asset.json`` ``meshes`` and per-class
+      ``collision`` entries, so an unchanged export matches.  ``mesh_edits`` maps a variant
+      (``Desktop``/``Mobile``) to a function that changes the echoed meshes, to script a mismatch.
+      ``collision_edits`` maps a variant to a function that changes the echoed collision list.
     - ``probe_anims.gd`` measures each requested clip as ``frame_count`` 9 (frames 1 to 10 at 30
       fps, slid to start at time 0, so ``frame_end - frame_start``) or ``frame_counts[name]``,
       animating ``clip_bones`` (default ``["root"]``), and absent when listed in
@@ -602,6 +603,8 @@ class FinalizeGodot(FakeGodotRunner):
         events: list[str] | None = None,
         mesh_edits: Mapping[str, Callable[[list[dict[str, Any]]], list[dict[str, Any]]]]
         | None = None,
+        collision_edits: Mapping[str, Callable[[list[dict[str, str]]], list[dict[str, str]]]]
+        | None = None,
         frame_counts: Mapping[str, int] | None = None,
         clip_bones: Sequence[str] = ("root",),
         missing_clips: Sequence[str] = (),
@@ -615,6 +618,7 @@ class FinalizeGodot(FakeGodotRunner):
             marker.write_text(PROJECT_FILE, encoding="utf-8")
         self.events = events
         self.mesh_edits = dict(mesh_edits or {})
+        self.collision_edits = dict(collision_edits or {})
         self.frame_counts = dict(frame_counts or {})
         self.clip_bones = list(clip_bones)
         self.missing_clips = set(missing_clips)
@@ -653,11 +657,35 @@ class FinalizeGodot(FakeGodotRunner):
         ]
 
     def _asset(self, params: dict[str, Any]) -> dict[str, Any]:
+        from nmg_game_dev.godot.collision import (
+            STATIC_BODY_CLASS,
+            collision_rule_for,
+            godot_node_name,
+        )
+
         glb = self.file(str(params["glb"]))
         sidecar = json.loads((glb.parent / "nmg-asset.json").read_text(encoding="utf-8"))
         meshes = [dict(mesh) for mesh in sidecar["meshes"]]
-        edit = self.mesh_edits.get(glb.parent.name)
-        return {"meshes": edit(meshes) if edit is not None else meshes}
+        mesh_edit = self.mesh_edits.get(glb.parent.name)
+        reported_meshes = mesh_edit(meshes) if mesh_edit is not None else meshes
+        asset_class = sidecar.get("class")
+        rule = collision_rule_for(asset_class) if isinstance(asset_class, str) else None
+        collision = (
+            [
+                {
+                    "mesh": godot_node_name(str(mesh["name"])),
+                    "body_type": STATIC_BODY_CLASS,
+                    "shape_type": rule.shape_class,
+                }
+                for mesh in sidecar["meshes"]
+            ]
+            if rule is not None
+            else []
+        )
+        collision_edit = self.collision_edits.get(glb.parent.name)
+        if collision_edit is not None:
+            collision = collision_edit(collision)
+        return {"meshes": reported_meshes, "collision": collision}
 
     def _anims(self, params: dict[str, Any]) -> dict[str, Any]:
         clips: dict[str, Any] = {}

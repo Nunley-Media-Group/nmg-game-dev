@@ -639,7 +639,8 @@ def test_expected_probe_matches_the_crate() -> None:
                 "material_slots": 1,
                 "bounds": {"min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
             }
-        ]
+        ],
+        "collision": [],
     }
 
 

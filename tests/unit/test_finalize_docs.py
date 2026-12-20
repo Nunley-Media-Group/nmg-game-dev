@@ -143,6 +143,7 @@ def test_the_contract_error_table_lists_every_import_code_with_a_remediation() -
         "import_godot.project_missing",
         "import_godot.import_failed",
         "import_godot.mismatch",
+        "import_godot.collision_mismatch",
         "import_godot.terrain_height_mismatch",
         "import_anims.clip_mismatch",
         "import_anims.failed",
