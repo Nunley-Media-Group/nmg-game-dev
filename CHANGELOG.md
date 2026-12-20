@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-20
+
+### Features
+
+- Animation clips now carry a looping flag from Blender through Godot import, with built-in and common looping clip names repeating automatically, per-clip overrides taking precedence, changing a clip loop setting refreshing only that clip, and export or import checks catching invalid values or mismatched loop modes. (#315)
+
 ## [0.50.2] - 2026-12-20
 
 ### Bug Fixes
