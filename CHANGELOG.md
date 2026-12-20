@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-20
+
+### Features
+
+- The audio component now lets game code select a region's music theme explicitly by region name, crossfading on changes, ignoring repeats or shared tracks, warning once when a region has no theme, and preventing the deferred scene-name lookup from overriding an explicit choice. (#326)
+
 ## [0.58.1] - 2026-12-20
 
 ### Internal
