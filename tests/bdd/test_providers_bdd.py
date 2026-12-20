@@ -10,6 +10,12 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from nmg_game_dev.finalize import get_provider_config
+from nmg_game_dev.gemini import (
+    GeminiError,
+    api_key,
+    credits_depleted_error,
+    redact,
+)
 from nmg_game_dev.onboard import run_onboard
 from nmg_game_dev.onboard.commands import HostFacts
 from nmg_game_dev.onboard.instructions import block_text
@@ -45,14 +51,17 @@ def _project_with_both_files(ctx: dict[str, Any]) -> None:
     root.mkdir()
     save_providers(
         root / "nmg-providers.json",
-        defaults={"textures": "nano-banana", "music": "lyria"},
-        options={"lyria": {"surface": "gemini"}},
+        defaults={"textures": "nano-banana", "music": "lyria", "speech": "gemini-tts"},
+        options={"nano-banana": {"mode": "antigravity"}},
     )
     (root / "nmg-providers.local.json").write_text(
         json.dumps(
             {
                 "defaults": {"music": "elevenlabs"},
-                "options": {"lyria": {"surface": "flow"}},
+                "options": {
+                    "nano-banana": {"mode": "gemini-api"},
+                    "gemini-tts": {"voice": "Kore"},
+                },
             }
         ),
         encoding="utf-8",
@@ -76,8 +85,11 @@ def _assert_merged(ctx: dict[str, Any]) -> None:
     for payload in (ctx["cli_config"], ctx["mcp_config"]):
         assert payload["defaults"]["textures"] == "nano-banana"
         assert payload["defaults"]["music"] == "elevenlabs"
-        assert payload["options"]["lyria"]["surface"] == "flow"
+        assert payload["defaults"]["speech"] == "gemini-tts"
+        assert payload["options"]["nano-banana"]["mode"] == "gemini-api"
+        assert payload["options"]["gemini-tts"]["voice"] == "Kore"
         assert payload["allowed"]["models_3d"] == ["blender", "meshy"]
+        assert "gemini-tts" in payload["allowed"]["speech"]
         assert payload["sources"] == ["nmg-providers.json", "nmg-providers.local.json"]
 
 
@@ -264,3 +276,49 @@ def _assert_model_skill(ctx: dict[str, Any]) -> None:
 def _assert_block(ctx: dict[str, Any]) -> None:
     assert "nmg-providers.json" in ctx["block"]
     assert "get_provider_config" in ctx["block"]
+
+
+@given("a project with GEMINI_API_KEY in .env")
+def _gemini_dotenv(ctx: dict[str, Any]) -> None:
+    root: Path = ctx["consumer"]
+    root.mkdir()
+    ctx["secret"] = "AIzaSyTESTKEY1234567890"
+    (root / ".env").write_text(f"GEMINI_API_KEY={ctx['secret']}\n", encoding="utf-8")
+
+
+@when("nmg_game_dev.gemini loads the key and redacts it from an error message")
+def _gemini_load_and_redact(ctx: dict[str, Any]) -> None:
+    ctx["loaded_key"] = api_key({}, ctx["consumer"])
+    ctx["redacted"] = redact(f"request failed with {ctx['loaded_key']}", ctx["loaded_key"])
+
+
+@then("the key matches .env and redacted text never leaks it")
+def _assert_gemini_redacted(ctx: dict[str, Any]) -> None:
+    assert ctx["loaded_key"] == ctx["secret"]
+    assert ctx["secret"] not in ctx["redacted"]
+    assert "***" in ctx["redacted"]
+
+
+@when("no GEMINI_API_KEY is set")
+def _gemini_missing(ctx: dict[str, Any]) -> None:
+    empty = ctx["tmp_path"] / "empty-gemini"
+    empty.mkdir()
+    try:
+        api_key({}, empty)
+    except GeminiError as exc:
+        ctx["gemini_err"] = exc
+
+
+@then("it raises gemini.api_key_missing with Prepay and Auto-Reload OFF guidance")
+def _assert_gemini_missing(ctx: dict[str, Any]) -> None:
+    err: GeminiError = ctx["gemini_err"]
+    assert err.code == "gemini.api_key_missing"
+    assert "Prepay" in err.remediation
+    assert "Auto-Reload OFF" in err.remediation
+
+
+@then("credits_depleted_error returns gemini.credits_depleted with no auto-retry")
+def _assert_credits_depleted() -> None:
+    err = credits_depleted_error("HTTP 429")
+    assert err.code == "gemini.credits_depleted"
+    assert "no auto-retry" in err.message.lower() or "without auto-retry" in err.message.lower()

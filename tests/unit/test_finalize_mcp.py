@@ -500,22 +500,30 @@ def test_get_provider_config_returns_defaults_and_merged_overrides(tmp_path: Pat
         json.dumps(
             {
                 "version": 1,
-                "defaults": {"textures": "nano-banana", "music": "lyria"},
-                "options": {"lyria": {"surface": "gemini"}},
+                "defaults": {"textures": "nano-banana", "music": "lyria", "speech": "gemini-tts"},
+                "options": {"nano-banana": {"mode": "antigravity"}},
             }
         ),
         encoding="utf-8",
     )
     (tmp_path / "nmg-providers.local.json").write_text(
         json.dumps(
-            {"defaults": {"music": "elevenlabs"}, "options": {"lyria": {"surface": "flow"}}}
+            {
+                "defaults": {"music": "elevenlabs"},
+                "options": {
+                    "nano-banana": {"mode": "gemini-api"},
+                    "gemini-tts": {"model": "gemini-3.8-flash-lite-tts", "voice": "Kore"},
+                },
+            }
         ),
         encoding="utf-8",
     )
     merged = get_provider_config(str(tmp_path))
     assert merged["defaults"]["textures"] == "nano-banana"
     assert merged["defaults"]["music"] == "elevenlabs"
-    assert merged["options"]["lyria"]["surface"] == "flow"
+    assert merged["defaults"]["speech"] == "gemini-tts"
+    assert merged["options"]["nano-banana"]["mode"] == "gemini-api"
+    assert merged["options"]["gemini-tts"]["voice"] == "Kore"
     assert merged["sources"] == ["nmg-providers.json", "nmg-providers.local.json"]
 
 

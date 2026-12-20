@@ -67,8 +67,8 @@ def test_missing_files_return_builtin_defaults(tmp_path: Path) -> None:
 def test_layering_merges_project_and_local_overrides(tmp_path: Path) -> None:
     save_providers(
         tmp_path / "nmg-providers.json",
-        defaults={"textures": "nano-banana", "music": "lyria"},
-        options={"lyria": {"surface": "gemini"}},
+        defaults={"textures": "nano-banana", "music": "lyria", "speech": "gemini-tts"},
+        options={"nano-banana": {"mode": "antigravity"}, "lyria": {"model": "lyria-4"}},
     )
     (tmp_path / "nmg-providers.local.json").write_text(
         json.dumps(
@@ -76,7 +76,12 @@ def test_layering_merges_project_and_local_overrides(tmp_path: Path) -> None:
                 "defaults": {"music": "elevenlabs"},
                 "options": {
                     "local-mflux": {"model": "z-image-turbo"},
-                    "lyria": {"surface": "flow"},
+                    "nano-banana": {"mode": "gemini-api"},
+                    "gemini-tts": {
+                        "model": "gemini-3.8-flash-lite-tts",
+                        "voice": "Kore",
+                        "style": "warm narrator",
+                    },
                 },
             }
         ),
@@ -85,10 +90,17 @@ def test_layering_merges_project_and_local_overrides(tmp_path: Path) -> None:
     config = load_providers(tmp_path)
     assert config.defaults["textures"] == "nano-banana"
     assert config.defaults["music"] == "elevenlabs"
+    assert config.defaults["speech"] == "gemini-tts"
     assert config.defaults["art_2d"] == "local-mflux"
     assert config.options == {
         "local-mflux": {"model": "z-image-turbo"},
-        "lyria": {"surface": "flow"},
+        "nano-banana": {"mode": "gemini-api"},
+        "lyria": {"model": "lyria-4"},
+        "gemini-tts": {
+            "model": "gemini-3.8-flash-lite-tts",
+            "voice": "Kore",
+            "style": "warm narrator",
+        },
     }
     assert config.sources == ("nmg-providers.json", "nmg-providers.local.json")
 
@@ -110,7 +122,9 @@ def test_resolve_provider_override_does_not_mutate_files(tmp_path: Path) -> None
     project_file = tmp_path / "nmg-providers.json"
     local_file = tmp_path / "nmg-providers.local.json"
     save_providers(project_file, defaults={"music": "lyria"})
-    local_file.write_text(json.dumps({"options": {"lyria": {"surface": "flow"}}}), encoding="utf-8")
+    local_file.write_text(
+        json.dumps({"options": {"nano-banana": {"mode": "gemini-api"}}}), encoding="utf-8"
+    )
     before_project = project_file.read_bytes()
     before_local = local_file.read_bytes()
 
@@ -170,12 +184,22 @@ def test_resolve_provider_override_does_not_mutate_files(tmp_path: Path) -> None
         ),
         (
             "nmg-providers.local.json",
-            json.dumps({"options": {"lyria": {"endpoint": "api"}}}),
+            json.dumps({"options": {"lyria": {"surface": "gemini"}}}),
             "providers.config_invalid",
         ),
         (
             "nmg-providers.json",
-            json.dumps({"version": 1, "options": {"lyria": {"surface": "vertex"}}}),
+            json.dumps({"version": 1, "options": {"lyria": {"model": "lyria-99"}}}),
+            "providers.config_invalid",
+        ),
+        (
+            "nmg-providers.json",
+            json.dumps({"version": 1, "options": {"nano-banana": {"mode": "browser"}}}),
+            "providers.config_invalid",
+        ),
+        (
+            "nmg-providers.json",
+            json.dumps({"version": 1, "options": {"gemini-tts": {"voice": "   "}}}),
             "providers.config_invalid",
         ),
     ],
@@ -272,7 +296,7 @@ def test_onboard_preserves_existing_providers_unless_flag_passed(tmp_path: Path)
     save_providers(
         providers_path,
         defaults={"textures": "procedural", "models_3d": "meshy", "music": "lyria"},
-        options={"lyria": {"surface": "flow"}},
+        options={"nano-banana": {"mode": "antigravity"}},
     )
     before = providers_path.read_bytes()
 
