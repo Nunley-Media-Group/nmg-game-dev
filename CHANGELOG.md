@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-20
+
+### Features
+
+- Project conversion now checks candidate Blender source files, including rigged variants, and picks the file that actually contains the asset collection instead of failing late after opening a stale same-named file. Missing collections fail up front during planning with every checked file listed, while multiple matching files remain ambiguous. (#311)
+
 ## [0.56.1] - 2026-12-20
 
 ### Bug Fixes
