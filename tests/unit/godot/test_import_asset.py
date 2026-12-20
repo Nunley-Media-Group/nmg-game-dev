@@ -13,14 +13,22 @@ from nmg_game_dev.pipeline.errors import PipelineError
 from tests.finalize_fakes import FinalizeGodot, asset_meshes
 
 
-def _variants(root: Path, *, meshes: bool = True, glb: bool = True) -> dict[str, Path]:
+def _variants(
+    root: Path,
+    *,
+    meshes: bool = True,
+    glb: bool = True,
+    asset_class: str | None = "standard_prop",
+) -> dict[str, Path]:
     folders = {}
     for variant in ("Desktop", "Mobile"):
         folder = root / "assets" / "Props" / "Crate" / variant
         folder.mkdir(parents=True)
         if glb:
             (folder / "Crate.glb").write_bytes(b"glb")
-        sidecar: dict[str, Any] = {"class": "standard_prop"}
+        sidecar: dict[str, Any] = {}
+        if asset_class is not None:
+            sidecar["class"] = asset_class
         if meshes:
             sidecar["meshes"] = asset_meshes("Crate", variant)
         (folder / "nmg-asset.json").write_text(json.dumps(sidecar), encoding="utf-8")
@@ -41,6 +49,11 @@ def test_import_runs_once_and_probes_each_variant(tmp_path: Path) -> None:
     ]
     assert result["Mobile"]["resource_path"] == "res://assets/Props/Crate/Mobile/Crate.glb"
     assert result["Desktop"]["material_variants"] == []
+    assert result["Desktop"]["collision"] == {"shape_type": "ConvexPolygonShape3D", "count": 1}
+    assert result["Mobile"]["collision"] == {"shape_type": "ConvexPolygonShape3D", "count": 1}
+    for variant in ("Desktop", "Mobile"):
+        imp = (folders[variant] / "Crate.glb.import").read_text(encoding="utf-8")
+        assert '"physics/shape_type": 1' in imp
 
 
 def test_a_missing_glb_fails_before_godot_runs(tmp_path: Path) -> None:
@@ -67,6 +80,101 @@ def test_a_probe_without_a_meshes_list_is_import_failed(tmp_path: Path) -> None:
     with pytest.raises(PipelineError) as info:
         import_variants(godot, tmp_path, name="Crate", variant_dirs=_variants(tmp_path))
     assert info.value.code == "import_godot.import_failed"
+
+
+def test_a_probe_without_a_collision_list_is_import_failed(tmp_path: Path) -> None:
+    godot = FinalizeGodot(
+        tmp_path, responses={"probe_asset.gd": {"meshes": asset_meshes("Crate", "Desktop")}}
+    )
+    with pytest.raises(PipelineError) as info:
+        import_variants(godot, tmp_path, name="Crate", variant_dirs=_variants(tmp_path))
+    assert info.value.code == "import_godot.import_failed"
+    assert "collision" in info.value.message
+
+
+def test_environment_piece_writes_trimesh_and_character_writes_none(tmp_path: Path) -> None:
+    godot = FinalizeGodot(tmp_path)
+    folders = _variants(tmp_path, asset_class="environment_piece")
+    env_result = import_variants(godot, tmp_path, name="Crate", variant_dirs=folders)
+    for variant in ("Desktop", "Mobile"):
+        assert env_result[variant]["collision"] == {
+            "shape_type": "ConcavePolygonShape3D",
+            "count": 1,
+        }
+        assert '"physics/shape_type": 2' in (folders[variant] / "Crate.glb.import").read_text(
+            encoding="utf-8"
+        )
+
+    char_root = tmp_path / "char"
+    char_godot = FinalizeGodot(char_root)
+    char_folders = _variants(char_root, asset_class="character")
+    char_result = import_variants(char_godot, char_root, name="Crate", variant_dirs=char_folders)
+    for variant in ("Desktop", "Mobile"):
+        assert char_result[variant]["collision"] == {"shape_type": None, "count": 0}
+        assert not (char_folders[variant] / "Crate.glb.import").exists()
+
+
+def test_missing_collision_in_probe_fails_with_collision_mismatch(tmp_path: Path) -> None:
+    godot = FinalizeGodot(tmp_path, collision_edits={"Mobile": lambda _entries: []})
+    folders = _variants(tmp_path, asset_class="environment_piece")
+    with pytest.raises(PipelineError) as info:
+        import_variants(godot, tmp_path, name="Crate", variant_dirs=folders)
+    assert info.value.code == "import_godot.collision_mismatch"
+    assert "Mobile" in info.value.message
+    assert "Crate" in info.value.message
+    assert "ConcavePolygonShape3D" in info.value.message
+    assert "none" in info.value.message
+    assert "import_godot" in info.value.remediation
+    assert "force" in info.value.remediation
+
+
+def test_asset_class_falls_back_to_variants_sidecar(tmp_path: Path) -> None:
+    godot = FinalizeGodot(
+        tmp_path,
+        collision_edits={
+            "Desktop": lambda _entries: [
+                {
+                    "mesh": "Crate",
+                    "body_type": "StaticBody3D",
+                    "shape_type": "ConcavePolygonShape3D",
+                }
+            ],
+            "Mobile": lambda _entries: [
+                {
+                    "mesh": "Crate",
+                    "body_type": "StaticBody3D",
+                    "shape_type": "ConcavePolygonShape3D",
+                }
+            ],
+        },
+    )
+    folders = _variants(tmp_path, asset_class=None)
+    result = import_variants(
+        godot,
+        tmp_path,
+        name="Crate",
+        variant_dirs=folders,
+        sidecar={"class": "environment_piece"},
+    )
+    for variant in ("Desktop", "Mobile"):
+        assert result[variant]["collision"] == {
+            "shape_type": "ConcavePolygonShape3D",
+            "count": 1,
+        }
+        assert '"physics/shape_type": 2' in (folders[variant] / "Crate.glb.import").read_text(
+            encoding="utf-8"
+        )
+
+
+def test_missing_asset_class_in_all_sources_fails_before_godot_runs(tmp_path: Path) -> None:
+    godot = FinalizeGodot(tmp_path)
+    folders = _variants(tmp_path, asset_class=None)
+    with pytest.raises(PipelineError) as info:
+        import_variants(godot, tmp_path, name="Crate", variant_dirs=folders, sidecar={})
+    assert info.value.code == "import_godot.mismatch"
+    assert "asset class" in info.value.message
+    assert info.value.remediation
+    assert godot.calls == []
 
 
 _RED: dict[str, Any] = {
