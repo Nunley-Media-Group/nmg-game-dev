@@ -111,13 +111,17 @@ def test_rigged_export_uses_external_uris_and_passes_reimport(
                 for f in report["findings"]
                 if f["rule"] in ("reimport.texture_missing", "reimport.orm_missing")
             ], report["findings"]
-            loaded_images = {
-                node.image.name
+            loaded_files = {
+                Path(bpy.path.abspath(node.image.filepath)).name
                 for mat in bpy.data.materials
                 if mat.node_tree is not None
                 for node in mat.node_tree.nodes
                 if node.type == "TEX_IMAGE" and node.image is not None
             }
-            assert {"T_Hero_Body_BC", "T_Hero_Body_N", "T_Hero_Body_ORM"} <= loaded_images
+            assert {
+                "T_Hero_Body_BC.png",
+                "T_Hero_Body_N.png",
+                "T_Hero_Body_ORM.png",
+            } <= loaded_files
     finally:
         reset_rig_scene()

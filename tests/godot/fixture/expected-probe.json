@@ -11,7 +11,7 @@
       "materials": [
         {
           "surface": 0,
-          "name": "",
+          "name": "M_Crate",
           "textures": {}
         }
       ]
