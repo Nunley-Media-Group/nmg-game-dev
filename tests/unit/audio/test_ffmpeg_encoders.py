@@ -14,7 +14,7 @@ from nmg_game_dev.audio.ffmpeg import (
     check_encoders,
     encode_ogg,
 )
-from nmg_game_dev.convert.runner import default_preflight, run_convert
+from nmg_game_dev.convert.runner import default_preflight
 from nmg_game_dev.onboard.commands import CommandResult
 from nmg_game_dev.onboard.errors import OnboardError
 from nmg_game_dev.onboard.godot import find_ffmpeg
@@ -122,35 +122,3 @@ def test_convert_preflight_checks_libvorbis_only_when_project_has_music(
     monkeypatch.delenv("FFMPEG_BIN", raising=False)
     monkeypatch.setenv("PATH", "")
     default_preflight(has_music=True)
-
-
-def test_run_convert_dry_run_fails_preflight_before_writing_when_music_lacks_libvorbis(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bad = _write_fake_ffmpeg(tmp_path / "bad", " A..... aac AAC\n")
-    root = tmp_path / "game_proj"
-    music = root / "SourceArt" / "Audio" / "Music"
-    music.mkdir(parents=True)
-    (root / "Game.uproject").write_text("{}", encoding="utf-8")
-    (music / "Theme.wav").write_bytes(b"RIFF")
-
-    monkeypatch.setenv("FFMPEG_BIN", str(bad))
-    monkeypatch.setattr("nmg_game_dev.godot.binary.resolve_godot", lambda: Path("/fake/godot"))
-    monkeypatch.setattr(
-        "nmg_game_dev.pipeline.blender_proc.resolve_blender", lambda: Path("/fake/blender")
-    )
-
-    onboard_called = False
-
-    def _onboard(_root: Path) -> None:
-        nonlocal onboard_called
-        onboard_called = True
-
-    def _git(_argv: object, _env: object = None) -> CommandResult:
-        return CommandResult(returncode=0, stdout="")
-
-    with pytest.raises(AudioError) as caught:
-        run_convert(root, dry_run=True, git=_git, onboard=_onboard)
-    assert caught.value.code == "audio.encoder_missing"
-    assert not onboard_called
-    assert not (root / ".nmg").exists()

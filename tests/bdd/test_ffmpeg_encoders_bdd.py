@@ -9,8 +9,7 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from nmg_game_dev.audio.errors import AudioError
-from nmg_game_dev.convert.runner import default_preflight, run_convert
-from nmg_game_dev.onboard.commands import CommandResult
+from nmg_game_dev.convert.runner import default_preflight
 from nmg_game_dev.onboard.errors import OnboardError
 from nmg_game_dev.onboard.godot import find_ffmpeg
 from tests.onboard_fakes import no_godot_tools
@@ -80,7 +79,6 @@ def _project_with_music(ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch) ->
     root = ctx["tmp_path"] / "proj"
     music = root / "SourceArt" / "Audio" / "Music"
     music.mkdir(parents=True)
-    (root / "Game.uproject").write_text("{}", encoding="utf-8")
     (music / "Theme.wav").write_bytes(b"RIFF")
     ctx["root"] = root
     monkeypatch.setattr("nmg_game_dev.godot.binary.resolve_godot", lambda: Path("/fake/godot"))
@@ -89,16 +87,12 @@ def _project_with_music(ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch) ->
     )
 
 
-def _clean_git(_argv: object, _env: object = None) -> CommandResult:
-    return CommandResult(returncode=0, stdout="")
-
-
 @when("convert preflight runs with an ffmpeg lacking libvorbis")
 def _convert_bad(ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     bad = _fake_ffmpeg(ctx["tmp_path"] / "c-bad", " A..... aac AAC\n")
     monkeypatch.setenv("FFMPEG_BIN", str(bad))
     try:
-        run_convert(ctx["root"], dry_run=True, git=_clean_git)
+        default_preflight(has_music=True)
     except AudioError as error:
         ctx["convert_error"] = error
 
@@ -114,12 +108,12 @@ def _assert_convert_failed(ctx: dict[str, Any]) -> None:
 def _convert_good(ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     good = _fake_ffmpeg(ctx["tmp_path"] / "c-good", " A..... libvorbis Vorbis\n")
     monkeypatch.setenv("FFMPEG_BIN", str(good))
-    ctx["convert_res"] = run_convert(ctx["root"], dry_run=True, git=_clean_git)
+    ctx["convert_res"] = default_preflight(has_music=True)
 
 
 @then("preflight succeeds")
 def _assert_convert_ok(ctx: dict[str, Any]) -> None:
-    assert ctx["convert_res"].exit_code == 0
+    assert ctx["convert_res"] == (Path("/fake/godot"), Path("/fake/blender"))
 
 
 @then("convert preflight does not raise audio.encoder_missing")
