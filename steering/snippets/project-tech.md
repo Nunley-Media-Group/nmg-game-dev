@@ -74,7 +74,7 @@ Developer in Claude Code
 | Asset authoring | Blender 5.2 through the Blender MCP (`mcp-for-blender`, published from `ahujasid/blender-mcp`), driven freeform by the agent | latest release (`uvx mcp-for-blender@latest`); never pinned |
 | Engine control | `godot --headless` only (`--import`, `--check-only`, `-s <script>`, `--export-release`), driven through `src/nmg_game_dev/godot/`; GDScript probes print one `NMG_RESULT {json}` line | resolved from `GODOT_BIN`, then `godot` on `PATH`, then `/Applications/Godot.app`; no live editor bridge and no engine MCP server |
 | Audio encoding | ffmpeg (music → Ogg Vorbis for Godot) | latest; resolved from `FFMPEG_BIN`, then `PATH` |
-| Texture generation | Local models via mflux (Z-Image Turbo, FLUX.2 klein 4B, 4-bit) | optional install; procedural Blender materials as fallback |
+| Texture generation | Local models via mflux (Z-Image Turbo, FLUX.2 klein 4B, 4-bit) or Nano Banana (`import_texture` / `import_art` + `gemini-nano-banana-3` via `google-genai` on `v1beta`, Prepay-capped Ultra credits) | optional local install; procedural Blender materials as fallback |
 
 ### External Services
 

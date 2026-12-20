@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-20
+
+### Features
+
+- Texture and 2D game art tools now support Nano Banana through Antigravity and direct Gemini generation backed by Prepay-capped Google AI Ultra credits, with dedicated texture and art guides, automatic seam repair and map derivation on imported images, sequential take numbering, native transparent backgrounds for icons and interface art, and immediate stops when credits run out. (#341)
+
 ## [0.51.0] - 2026-12-20
 
 ### Features
