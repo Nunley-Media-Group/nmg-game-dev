@@ -217,7 +217,7 @@ def test_step_version_is_six() -> None:
     assert _STEP_VERSION == "6"
 
 
-def test_a_declaration_change_moves_only_the_validate_and_export_keys(tmp_path: Path) -> None:
+def test_a_declaration_change_moves_validate_export_and_import_godot_keys(tmp_path: Path) -> None:
     _png(tmp_path / "Red.png", 512)
     blend = _blend(tmp_path)
     declaration = _declaration(tmp_path, [RED])
@@ -226,10 +226,16 @@ def test_a_declaration_change_moves_only_the_validate_and_export_keys(tmp_path: 
     _declaration(tmp_path, [RED, BLUE_TINT])
     after = _keys(_request(blend, tmp_path / "export", declaration))
 
-    assert {step for step in _WHOLE_STEPS if before[step] != after[step]} == {"validate", "export"}
+    assert {step for step in _WHOLE_STEPS if before[step] != after[step]} == {
+        "validate",
+        "export",
+        "import_godot",
+    }
+    assert before["bake"] == after["bake"]
+    assert before["variants"] == after["variants"]
 
 
-def test_a_changed_texture_byte_moves_the_validate_and_export_keys(tmp_path: Path) -> None:
+def test_a_changed_texture_byte_moves_validate_export_and_import_godot_keys(tmp_path: Path) -> None:
     _png(tmp_path / "Red.png", 512, (10, 10, 10))
     blend = _blend(tmp_path)
     declaration = _declaration(tmp_path, [RED])
@@ -238,7 +244,108 @@ def test_a_changed_texture_byte_moves_the_validate_and_export_keys(tmp_path: Pat
     _png(tmp_path / "Red.png", 512, (200, 10, 10))
     after = _keys(_request(blend, tmp_path / "export", declaration))
 
-    assert {step for step in _WHOLE_STEPS if before[step] != after[step]} == {"validate", "export"}
+    assert {step for step in _WHOLE_STEPS if before[step] != after[step]} == {
+        "validate",
+        "export",
+        "import_godot",
+    }
+    assert before["bake"] == after["bake"]
+    assert before["variants"] == after["variants"]
+
+
+def _finalize_with_variants(
+    request: FinalizeRequest,
+    tmp_path: Path,
+    job_name: str,
+    entries: list[dict[str, Any]],
+) -> tuple[dict[str, bool], dict[str, Any]]:
+    runner = _VariantStepRunner(request, entries)
+    godot = FinalizeGodot(request.export_root)
+    result = finalize(
+        request,
+        steps=STEP_ORDER,
+        force=False,
+        cache_dir=tmp_path / "cache",
+        job_dir=tmp_path / "jobs" / job_name,
+        runner=runner,
+        clients=FinalizeClients(godot=godot),
+    )
+    hits = {step.step: step.cache_hit for step in result.steps}
+    imported = next(step.outputs for step in result.steps if step.step == "import_godot")
+    return hits, imported
+
+
+def test_adding_changing_and_removing_declaration_reruns_import_godot_on_shared_cache(
+    tmp_path: Path,
+) -> None:
+    """#333 AC1–AC6: import_godot follows declaration and texture bytes while bake/variants hit."""
+    blend = _blend(tmp_path)
+    export_root = tmp_path / "game" / "assets"
+    desktop = export_root / "Props" / "Crate" / "Desktop"
+    mobile = export_root / "Props" / "Crate" / "Mobile"
+    declaration = tmp_path / "Crate.material-variants.json"
+
+    # Run 1: no declaration.
+    req_none = _request(blend, export_root, None)
+    _, imported_1 = _finalize_with_variants(req_none, tmp_path, "job-1", [])
+    assert imported_1["imports"]["Desktop"]["material_variants"] == []
+    assert imported_1["imports"]["Mobile"]["material_variants"] == []
+
+    # AC6: unchanged absent declaration is a full cache hit.
+    hits_1b, _ = _finalize_with_variants(req_none, tmp_path, "job-1b", [])
+    for step in ("validate", "bake", "variants", "export", "reimport", "import_godot"):
+        assert hits_1b[step] is True
+
+    # AC1: add declaration with Red.
+    _png(tmp_path / "Red.png", 512, (10, 10, 10))
+    _declaration(tmp_path, [RED])
+    req_decl = _request(blend, export_root, declaration)
+    hits_2, imported_2 = _finalize_with_variants(req_decl, tmp_path, "job-2", [RED_ENTRY])
+    assert hits_2["bake"] is True
+    assert hits_2["variants"] is True
+    assert hits_2["validate"] is False
+    assert hits_2["export"] is False
+    assert hits_2["import_godot"] is False
+    assert (desktop / "M_Crate_Body_Red.tres").is_file()
+    assert (mobile / "M_Crate_Body_Red.tres").is_file()
+    assert len(imported_2["imports"]["Desktop"]["material_variants"]) == 1
+    assert len(imported_2["imports"]["Mobile"]["material_variants"]) == 1
+
+    # AC6: unchanged declaration is a full cache hit.
+    hits_2b, _ = _finalize_with_variants(req_decl, tmp_path, "job-2b", [RED_ENTRY])
+    for step in ("validate", "bake", "variants", "export", "reimport", "import_godot"):
+        assert hits_2b[step] is True
+
+    # AC3: changed texture bytes re-run import_godot while bake/variants hit.
+    _png(tmp_path / "Red.png", 512, (200, 20, 20))
+    hits_3, _ = _finalize_with_variants(req_decl, tmp_path, "job-3", [RED_ENTRY])
+    assert hits_3["bake"] is True
+    assert hits_3["variants"] is True
+    assert hits_3["import_godot"] is False
+
+    # AC2: changed declaration updates variant .tres files and material_variants.
+    _declaration(tmp_path, [BLUE_TINT])
+    hits_4, imported_4 = _finalize_with_variants(req_decl, tmp_path, "job-4", [BLUE_ENTRY])
+    assert hits_4["bake"] is True
+    assert hits_4["variants"] is True
+    assert hits_4["import_godot"] is False
+    assert not (desktop / "M_Crate_Body_Red.tres").exists()
+    assert (desktop / "M_Crate_Body_Blue.tres").is_file()
+    assert (mobile / "M_Crate_Body_Blue.tres").is_file()
+    assert "M_Crate_Body_Blue.tres" in imported_4["imports"]["Desktop"]["material_variants"][0]
+    assert "M_Crate_Body_Blue.tres" in imported_4["imports"]["Mobile"]["material_variants"][0]
+
+    # AC4: removing declaration deletes variant .tres files and empties material_variants.
+    declaration.unlink()
+    req_removed = _request(blend, export_root, None)
+    hits_5, imported_5 = _finalize_with_variants(req_removed, tmp_path, "job-5", [])
+    assert hits_5["bake"] is True
+    assert hits_5["variants"] is True
+    assert hits_5["import_godot"] is False
+    assert not (desktop / "M_Crate_Body_Blue.tres").exists()
+    assert not (mobile / "M_Crate_Body_Blue.tres").exists()
+    assert imported_5["imports"]["Desktop"]["material_variants"] == []
+    assert imported_5["imports"]["Mobile"]["material_variants"] == []
 
 
 def test_no_declaration_keys_match_each_other_across_runs(tmp_path: Path) -> None:
