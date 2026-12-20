@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-20
+
+### Features
+
+- Projects can now turn off automatic Blender startup with a saved setting that stays in place across future setup and conversion runs. Other custom entries and settings are kept intact, a matching option turns startup back on, invalid values fail before making changes, and setup guides explain how to start Blender on demand. (#309)
+
 ## [0.62.1] - 2026-12-20
 
 ### Bug Fixes

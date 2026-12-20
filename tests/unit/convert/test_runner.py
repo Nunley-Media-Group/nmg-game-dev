@@ -1046,3 +1046,62 @@ def test_run_convert_dry_run_fails_preflight_before_writing_when_music_lacks_lib
     assert "brew install ffmpeg-full" in caught.value.remediation
     assert fakes.onboard_calls == []
     assert not (consumer / ".nmg").exists()
+
+
+def test_convert_respects_saved_autostart_optout_without_hook_drift(
+    consumer: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#309 AC2/FR5: convert onboarding reads nmg-onboard.json and leaves Blender hook absent."""
+    from nmg_game_dev.onboard.report import StepResult
+    from tests.onboard_fakes import (
+        APPLE_SILICON,
+        all_tools_present,
+        gib_free,
+        make_framework,
+    )
+
+    framework = make_framework(tmp_path / "framework")
+    (framework / "docs" / "design-contract.md").write_text("# Design\n", encoding="utf-8")
+    models = tmp_path / "models"
+    models.mkdir()
+    (consumer / "nmg-onboard.json").write_text(
+        json.dumps({"autostart_hooks": False}) + "\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("PLUGIN_ROOT", str(framework))
+    monkeypatch.setenv("BLENDER_EXTENSIONS_DIR", str(tmp_path / "ext"))
+    monkeypatch.setattr("nmg_game_dev.onboard.runner.default_host", lambda: APPLE_SILICON)
+    monkeypatch.setattr("nmg_game_dev.onboard.godot.check_encoders", lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        "nmg_game_dev.onboard.runner.install_models",
+        lambda *_a, **_kw: StepResult("texture_models", "skipped", "test"),
+    )
+    monkeypatch.setattr("nmg_game_dev.onboard.runner.shutil.which", all_tools_present)
+    monkeypatch.setattr(
+        "nmg_game_dev.onboard.runner.shutil.disk_usage",
+        lambda _p: type("U", (), {"free": gib_free(Path("."))})(),
+    )
+
+    git(consumer, "add", "nmg-onboard.json")
+    git(consumer, "commit", "-q", "-m", "opt out autostart hooks")
+
+    fake_ffmpeg = tmp_path / "fake-ffmpeg"
+    fake_ffmpeg.write_text("#!/bin/sh\necho ' A..... libvorbis Vorbis'\nexit 0\n", encoding="utf-8")
+    fake_ffmpeg.chmod(0o755)
+    monkeypatch.setenv("FFMPEG_BIN", str(fake_ffmpeg))
+
+    results = convert_runner.default_onboard(consumer, models_dir=models)
+    assert isinstance(results, list)
+    settings_step = next(r for r in results if r.name == "settings_hooks")
+    assert settings_step.status == "refreshed"
+    assert "opt-out" in settings_step.detail
+    settings_path = consumer / ".claude" / "settings.json"
+    after_first = settings_path.read_text(encoding="utf-8")
+    assert "start-blender-mcp.sh" not in after_first
+    assert not (consumer / ".agents" / "hooks.json").exists()
+
+    second = convert_runner.default_onboard(consumer, models_dir=models)
+    assert isinstance(second, list)
+    second_step = next(r for r in second if r.name == "settings_hooks")
+    assert second_step.status == "skipped"
+    assert "opt-out" in second_step.detail
+    assert settings_path.read_text(encoding="utf-8") == after_first

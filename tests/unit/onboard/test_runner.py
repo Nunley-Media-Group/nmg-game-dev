@@ -794,3 +794,122 @@ def test_git_consumer_gets_lfs_hooks_once(
     second = {r.name: r for r in install(consumer, framework, models, env, runner=second_runner)}
     assert second["git_lfs_hooks"].status == "unchanged"
     assert second_runner.argv_starting("git", "-C", str(consumer), "lfs") == []
+
+
+def test_autostart_optout_roundtrip_and_refresh_stability(
+    consumer: Path,
+    framework: Path,
+    models: Path,
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#309 AC1/AC3/AC4: CLI flags disable, keep off on re-runs, and restore Blender hook."""
+    # First install normally (AC5): both Claude and Antigravity hooks are installed.
+    first = {r.name: r for r in install(consumer, framework, models, env)}
+    assert first["settings_hooks"].status == "installed"
+    assert first["antigravity_hooks"].status == "installed"
+
+    # Add a custom hook to confirm only the framework hook is removed.
+    settings_path = consumer / ".claude" / "settings.json"
+    data = json.loads(settings_path.read_text(encoding="utf-8"))
+    custom = {"type": "command", "command": 'bash "$CLAUDE_PROJECT_DIR/scripts/custom.sh"'}
+    data["hooks"]["SessionStart"].append({"matcher": "startup", "hooks": [custom]})
+    settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    monkeypatch.setenv("PLUGIN_ROOT", str(framework))
+    monkeypatch.setenv("BLENDER_EXTENSIONS_DIR", env["BLENDER_EXTENSIONS_DIR"])
+    monkeypatch.setattr("nmg_game_dev.onboard.runner.default_host", lambda: APPLE_SILICON)
+    monkeypatch.setattr("nmg_game_dev.onboard.godot.check_encoders", lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        "nmg_game_dev.onboard.runner.install_models",
+        lambda *_a, **_kw: StepResult("texture_models", "skipped", "test"),
+    )
+    monkeypatch.setattr("nmg_game_dev.onboard.runner.shutil.which", all_tools_present)
+
+    # Turn opt-out on via CLI flag (AC3).
+    assert (
+        onboard_main(
+            [
+                "install",
+                "--consumer",
+                str(consumer),
+                "--models-dir",
+                str(models),
+                "--no-autostart-hooks",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    rows = {row["name"]: row for row in json.loads(capsys.readouterr().out)}
+    assert rows["settings_hooks"]["status"] == "refreshed"
+    assert rows["antigravity_hooks"]["status"] == "refreshed"
+    assert json.loads((consumer / "nmg-onboard.json").read_text(encoding="utf-8")) == {
+        "autostart_hooks": False
+    }
+    after_optout = settings_path.read_text(encoding="utf-8")
+    kept_cmds = [
+        h["command"] for g in json.loads(after_optout)["hooks"]["SessionStart"] for h in g["hooks"]
+    ]
+    assert kept_cmds == [custom["command"]]
+    assert json.loads((consumer / ".agents" / "hooks.json").read_text(encoding="utf-8")) == {}
+
+    # Re-run without and with --refresh (AC1): settings.json byte-identical, step skipped.
+    for refresh in (False, True):
+        rerun = {r.name: r for r in install(consumer, framework, models, env, refresh=refresh)}
+        assert rerun["settings_hooks"].status == "skipped"
+        assert "opt-out" in rerun["settings_hooks"].detail
+        assert settings_path.read_text(encoding="utf-8") == after_optout
+
+    # Turn opt-out off via CLI flag (AC4): clears nmg-onboard.json and restores hooks.
+    assert (
+        onboard_main(
+            [
+                "install",
+                "--consumer",
+                str(consumer),
+                "--models-dir",
+                str(models),
+                "--autostart-hooks",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    restored = {row["name"]: row for row in json.loads(capsys.readouterr().out)}
+    assert restored["settings_hooks"]["status"] == "installed"
+    assert restored["antigravity_hooks"]["status"] == "installed"
+    assert not (consumer / "nmg-onboard.json").exists()
+    restored_cmds = [
+        h["command"]
+        for g in json.loads(settings_path.read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+        for h in g["hooks"]
+    ]
+    assert HOOK_COMMANDS[0] in restored_cmds
+    assert custom["command"] in restored_cmds
+
+
+def test_malformed_onboard_config_fails_cli_without_touching_settings(
+    consumer: Path,
+    framework: Path,
+    models: Path,
+    env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#309 AC6: malformed nmg-onboard.json exits 1 with onboard.config_invalid."""
+    settings_path = consumer / ".claude" / "settings.json"
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    before = '{"model": "opus"}\n'
+    settings_path.write_text(before, encoding="utf-8")
+    (consumer / "nmg-onboard.json").write_text('{"autostart_hooks": 123}\n', encoding="utf-8")
+
+    monkeypatch.setenv("PLUGIN_ROOT", str(framework))
+    monkeypatch.setenv("BLENDER_EXTENSIONS_DIR", env["BLENDER_EXTENSIONS_DIR"])
+    rc = onboard_main(["install", "--consumer", str(consumer), "--models-dir", str(models)])
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "ERROR [onboard.config_invalid]" in err
+    assert "autostart_hooks" in err
+    assert settings_path.read_text(encoding="utf-8") == before

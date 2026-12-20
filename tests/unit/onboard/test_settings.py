@@ -9,11 +9,14 @@ from typing import Any
 
 import pytest
 
+from nmg_game_dev.onboard.errors import OnboardError
 from nmg_game_dev.onboard.settings import (
+    load_autostart_hooks,
     merge_antigravity_session_hooks,
     merge_dotenv,
     merge_env,
     merge_session_hooks,
+    save_autostart_hooks,
 )
 
 TEMPLATE: dict[str, Any] = {
@@ -248,4 +251,160 @@ def test_merge_dotenv_sets_keys_idempotently_and_preserves_other_lines(tmp_path:
     )
 
     assert (first.status, second.status) == ("installed", "unchanged")
-    assert "# comment\nFOO=bar\nHF_HOME=/models/hf-cache\nTEXTURE_GEN_MODELS_DIR=/models\n" == before
+    assert (
+        "# comment\nFOO=bar\nHF_HOME=/models/hf-cache\nTEXTURE_GEN_MODELS_DIR=/models\n" == before
+    )
+
+
+def test_load_autostart_hooks_defaults_and_reads_boolean(tmp_path: Path) -> None:
+    cfg = tmp_path / "nmg-onboard.json"
+    assert load_autostart_hooks(cfg) is True
+
+    _write(cfg, {"other": 1})
+    assert load_autostart_hooks(cfg) is True
+
+    _write(cfg, {"autostart_hooks": False})
+    assert load_autostart_hooks(cfg) is False
+
+    _write(cfg, {"autostart_hooks": True})
+    assert load_autostart_hooks(cfg) is True
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{bad json",
+        "[]",
+        '"false"',
+        '{"autostart_hooks": "false"}',
+        '{"autostart_hooks": 0}',
+        '{"autostart_hooks": 1}',
+        '{"autostart_hooks": null}',
+        '{"autostart_hooks": []}',
+    ],
+)
+def test_load_autostart_hooks_rejects_malformed_values(tmp_path: Path, raw: str) -> None:
+    cfg = tmp_path / "nmg-onboard.json"
+    cfg.write_text(raw, encoding="utf-8")
+
+    with pytest.raises(OnboardError) as caught:
+        load_autostart_hooks(cfg)
+
+    assert caught.value.code == "onboard.config_invalid"
+    assert "autostart_hooks" in caught.value.remediation
+    assert "true" in caught.value.remediation and "false" in caught.value.remediation
+
+
+def test_save_autostart_hooks_preserves_other_keys_and_clears_cleanly(tmp_path: Path) -> None:
+    cfg = tmp_path / "nmg-onboard.json"
+    assert save_autostart_hooks(cfg, True) is False
+    assert not cfg.exists()
+
+    assert save_autostart_hooks(cfg, False) is True
+    assert json.loads(cfg.read_text(encoding="utf-8")) == {"autostart_hooks": False}
+    assert save_autostart_hooks(cfg, False) is False
+
+    assert save_autostart_hooks(cfg, True) is True
+    assert not cfg.exists()
+
+    _write(cfg, {"keep": "yes", "autostart_hooks": False})
+    assert save_autostart_hooks(cfg, True) is True
+    assert json.loads(cfg.read_text(encoding="utf-8")) == {"keep": "yes"}
+
+
+def test_merge_session_hooks_optout_skips_missing_and_removes_only_exact_match(
+    tmp_path: Path,
+) -> None:
+    template = _write(tmp_path / "template.json", _slow_template(900))
+    missing = tmp_path / "missing" / "settings.json"
+    res_missing = merge_session_hooks("settings_hooks", missing, template, autostart_hooks=False)
+    assert res_missing.status == "skipped"
+    assert "opt-out" in res_missing.detail
+    assert not missing.exists()
+
+    custom_cmd = 'bash "$CLAUDE_PROJECT_DIR/scripts/custom.sh"'
+    edited_cmd = f"{SLOW_COMMAND} --custom"
+    settings = _write(
+        tmp_path / "settings.json",
+        {
+            "model": "opus",
+            "hooks": {
+                "SessionStart": [
+                    {
+                        "matcher": "startup",
+                        "hooks": [
+                            {"type": "command", "command": SLOW_COMMAND, "timeout": 5},
+                            {"type": "command", "command": edited_cmd},
+                            {"type": "command", "command": custom_cmd},
+                        ],
+                    }
+                ],
+                "PreToolUse": [{"matcher": "x", "hooks": []}],
+            },
+        },
+    )
+    res_remove = merge_session_hooks("settings_hooks", settings, template, autostart_hooks=False)
+    assert res_remove.status == "refreshed"
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    assert data["model"] == "opus"
+    assert data["hooks"]["PreToolUse"] == [{"matcher": "x", "hooks": []}]
+    kept_cmds = [h["command"] for g in data["hooks"]["SessionStart"] for h in g["hooks"]]
+    assert kept_cmds == [edited_cmd, custom_cmd]
+
+    before = settings.read_text(encoding="utf-8")
+    res_again = merge_session_hooks("settings_hooks", settings, template, autostart_hooks=False)
+    assert res_again.status == "skipped"
+    assert "opt-out" in res_again.detail
+    assert settings.read_text(encoding="utf-8") == before
+
+
+def test_merge_session_hooks_optout_drops_empty_session_and_hooks(tmp_path: Path) -> None:
+    template = _write(tmp_path / "template.json", _slow_template(None))
+    settings = _write(
+        tmp_path / "settings.json",
+        {
+            "model": "opus",
+            "hooks": {
+                "SessionStart": [
+                    {"matcher": "startup", "hooks": [{"type": "command", "command": SLOW_COMMAND}]}
+                ]
+            },
+        },
+    )
+    result = merge_session_hooks("settings_hooks", settings, template, autostart_hooks=False)
+    assert result.status == "refreshed"
+    assert json.loads(settings.read_text(encoding="utf-8")) == {"model": "opus"}
+
+
+def test_merge_antigravity_session_hooks_optout(tmp_path: Path) -> None:
+    cmd = 'bash "../scripts/start-blender-mcp.sh"'
+    template = _write(tmp_path / "template.json", {"SessionStart": [{"command": cmd}]})
+    hooks_path = tmp_path / ".agents" / "hooks.json"
+    res_missing = merge_antigravity_session_hooks(
+        "antigravity_hooks", hooks_path, template, autostart_hooks=False
+    )
+    assert res_missing.status == "skipped"
+    assert not hooks_path.exists()
+
+    _write(
+        hooks_path,
+        {
+            "PreToolUse": [{"matcher": "x", "command": "y"}],
+            "SessionStart": [{"command": cmd}, {"command": "echo keep"}],
+        },
+    )
+    res_remove = merge_antigravity_session_hooks(
+        "antigravity_hooks", hooks_path, template, autostart_hooks=False
+    )
+    assert res_remove.status == "refreshed"
+    data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    assert data == {
+        "PreToolUse": [{"matcher": "x", "command": "y"}],
+        "SessionStart": [{"command": "echo keep"}],
+    }
+    before = hooks_path.read_text(encoding="utf-8")
+    res_again = merge_antigravity_session_hooks(
+        "antigravity_hooks", hooks_path, template, autostart_hooks=False
+    )
+    assert res_again.status == "skipped"
+    assert hooks_path.read_text(encoding="utf-8") == before
