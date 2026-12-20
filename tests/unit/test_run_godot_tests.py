@@ -94,6 +94,11 @@ if rest[:2] == ["-s", "res://addons/nmg_game_dev/tests/run_tests.gd"]:
                 "test_nmg_audio.gd::test_loop_player_follows_volume_changes_anywhere_and_survives_free",
                 "test_nmg_audio.gd::test_stream_for_and_unknown_helpers_share_single_warning",
                 "test_nmg_audio.gd::test_current_music_tracks_active_track_and_ignores_unknown",
+                "test_nmg_audio.gd::test_stop_all_stops_players_kills_fades_releases_streams_and_clears_state",
+                "test_nmg_audio.gd::test_exit_tree_runs_stop_all_automatically",
+                "test_nmg_audio.gd::test_playback_restarts_cleanly_after_stop_all",
+                "test_nmg_audio.gd::test_stopped_music_does_not_restart_itself",
+                "test_nmg_audio.gd::test_stop_all_is_safe_before_ready_when_idle_and_repeated",
                 "test_nmg_build.gd::test_version_reads_the_project_setting",
                 "test_nmg_build.gd::test_version_is_empty_without_a_setting",
                 "test_nmg_build.gd::test_version_matches_the_running_project",
@@ -125,6 +130,11 @@ if rest[:1] == ["--check-only"]:
     if mode == "check_error" and rest[2].endswith("probe_audio.gd"):
         print("SCRIPT ERROR: Parse Error: Unexpected identifier")
         sys.exit(1)
+    sys.exit(0)
+if rest[:2] == ["--verbose", "-s"] and rest[2].endswith("quit_nmg_audio_playing.gd"):
+    if mode == "quit_audio_leak":
+        print("WARNING: 2 ObjectDB instances were leaked at exit")
+        print("Leaked instance: AudioStreamWAV:123 - Reference count: 1")
     sys.exit(0)
 if rest[:1] == ["-s"] and not rest[1].endswith("probe_asset.gd"):
     name = rest[1].rsplit("/", 1)[-1]
@@ -405,7 +415,12 @@ def test_steps_run_import_then_addon_tests_then_probe(gate: Gate) -> None:
     assert checked == [["--check-only", "-s", f"res://.godot/nmg_probes/{name}"] for name in probes]
     smoke = [
         (call["argv"][call["argv"].index("-s") + 1].rsplit("/", 1)[-1], call["params"])
-        for call in calls[4 + len(probes) :]
+        for call in calls[4 + len(probes) : -1]
+    ]
+    assert commands[-1] == [
+        "--verbose",
+        "-s",
+        "res://addons/nmg_game_dev/tests/quit_nmg_audio_playing.gd",
     ]
     expected_anims = json.loads((FIXTURE / "expected-anims.json").read_text(encoding="utf-8"))
     expected_terrain = json.loads((FIXTURE / "expected-terrain.json").read_text(encoding="utf-8"))
@@ -465,6 +480,12 @@ def test_a_missing_build_test_exits_5_and_names_it(gate: Gate) -> None:
         "test_nmg_build.gd::test_version_label_shows_the_prefixed_version"
     ) in result.stderr
     assert len(gate.godot_calls()) == 2
+
+
+def test_quit_audio_leak_exits_5(gate: Gate) -> None:
+    result = gate.run(FAKE_GODOT_MODE="quit_audio_leak", **gate.with_path_godot())
+    assert result.returncode == 5
+    assert "quit_nmg_audio_playing.gd leaked audio resources" in result.stderr
 
 
 # Required tests ---------------------------------------------------------------------------------

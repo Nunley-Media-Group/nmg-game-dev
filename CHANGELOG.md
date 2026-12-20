@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-20
+
+### Bug Fixes
+
+- Fixed audio leak warnings when quitting or leaving a scene while sounds or music are playing. The audio component now provides a stop-all call and automatically stops players, frees positional one-shots, kills fades, and releases streams before engine teardown. (#325)
+
 ## [0.56.0] - 2026-12-20
 
 ### Features
