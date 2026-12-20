@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-20
+
+### Bug Fixes
+
+- Fixed the finalize and contract command-line tools failing to find Blender when its location is stored in the project's local settings file or on the system path instead of exported in the shell. Both tools now share the same lookup order and report every tried source and setup option when Blender is missing. (#319)
+
 ## [0.54.0] - 2026-12-20
 
 ### Features
