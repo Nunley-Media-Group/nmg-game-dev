@@ -73,3 +73,10 @@ Feature: /convert-to-godot moves an Unreal consumer project to Godot
     Given docs/design-contract.md, docs/skills/design.md, and docs/skills/convert-to-godot.md
     When a reader looks up how the Audio component is created
     Then each doc describes the inferred Audio system component and conversion's scaffold and refresh
+
+  @308
+  Scenario: Convert honors the project nmg-budgets.json from another working directory
+    Given a hero_prop asset with a 38216-triangle Mobile mesh and a project directory with no nmg-budgets.json
+    When convert builds and runs the finalize request from another working directory
+    Then the request has no budgets file and fails variants.budget_unreachable against the 10000-triangle default
+    And after adding hero_prop tris 40000 to the project nmg-budgets.json convert passes with the same budgets path as finalize

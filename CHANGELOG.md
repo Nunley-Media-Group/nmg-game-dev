@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.58.1] - 2026-12-20
+
+### Internal
+
+- Added regression unit and BDD tests proving project conversion resolves nmg-budgets.json from the converted project root across working directories and allows a 38,216-triangle hero_prop Mobile mesh under a 40,000-triangle override while rejecting it under the 10,000-triangle default. (#308)
+
 ## [0.58.0] - 2026-12-20
 
 ### Features
