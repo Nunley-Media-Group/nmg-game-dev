@@ -59,3 +59,17 @@ Feature: Markdown design docs drive finalization and Godot scaffolding
     When design scaffold runs for "First Light"
     Then it creates only game/missions/FirstLight.tres and reports no line for OldTown or Stamina
     And FirstLight is scaffolded while OldTown and Stamina remain planned
+
+  @SCN009
+  Scenario: Mission status follows its runtime scene across scaffold and sync
+    Given a scaffolded mission FirstLight whose .tres links an existing runtime_scene
+    When design scaffold runs and design sync runs afterwards
+    Then FirstLight is reported unchanged with status implemented and survives sync
+    And clearing runtime_scene drops FirstLight back to scaffolded on the next scaffold
+
+  @SCN010
+  Scenario: A broken mission runtime_scene is reported without stopping other entries
+    Given planned entries OldTown (region) and FirstLight (mission) with a missing runtime_scene
+    When design scaffold runs
+    Then it reports design.mission_runtime_missing for FirstLight and exits 1
+    And OldTown still scaffolds while FirstLight is not marked implemented

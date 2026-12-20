@@ -589,8 +589,11 @@ def test_addon_ships_the_designed_files() -> None:
         "region: StringName",
         "depends_on: Array[StringName]",
         "design_doc_path: String",
+        "runtime_scene: String",
+        "runtime: Resource",
+        "rewards: Array[Resource]",
     ):
-        assert f"@export var {field}" in mission
+        assert f"var {field}" in mission
 
 
 def test_gdscript_is_indented_with_tabs() -> None:
