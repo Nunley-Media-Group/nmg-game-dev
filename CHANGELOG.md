@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.50.1] - 2026-12-20
+
+### Bug Fixes
+
+- Fixed finalize returning cached Godot import results after adding, editing, reverting, or removing a material-variants declaration or its base-color textures. Export and Godot import now rerun to keep variant materials in sync while bake and variant generation stay cached. (#333)
+
 ## [0.50.0] - 2026-12-20
 
 ### Features
