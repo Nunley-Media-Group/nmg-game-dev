@@ -45,11 +45,11 @@ _UBYTE: Final = 5121
 _USHORT: Final = 5123
 
 
-# (clip name, fps, key times in seconds, measured frame count)
+# (clip name, fps, key times in seconds, measured frame count, loop mode)
 CLIPS: Final = (
-    ("Walk", 24.0, (0.0, 0.5, 1.0), 24),
-    ("Wave", 30.0, (0.0, 0.25, 0.5), 15),
-    ("WaveUnslid", 30.0, (10 / 30, 17.5 / 30, 25 / 30), 25),
+    ("Walk", 24.0, (0.0, 0.5, 1.0), 24, 1),
+    ("Wave", 30.0, (0.0, 0.25, 0.5), 15, 0),
+    ("WaveUnslid", 30.0, (10 / 30, 17.5 / 30, 25 / 30), 25, 0),
 )
 
 TERRAIN_NAME: Final = "Valley"
@@ -96,7 +96,7 @@ def _quat_z(degrees: float) -> tuple[float, float, float, float]:
     return (0.0, 0.0, round(math.sin(half), 6), round(math.cos(half), 6))
 
 
-def build_rig(clip: tuple[str, float, tuple[float, ...], int] | None) -> bytes:
+def build_rig(clip: tuple[str, float, tuple[float, ...], int, int] | None) -> bytes:
     """A skinned triangle on a Hip -> Spine chain, with ``clip`` as its one animation if given."""
     positions = [0.0, 0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 1.0, 0.0]
     joints = [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]
@@ -150,7 +150,7 @@ def build_rig(clip: tuple[str, float, tuple[float, ...], int] | None) -> bytes:
         ],
     }
     if clip is not None:
-        name, _fps, times, _frames = clip
+        name, _fps, times, _frames, _loop_mode = clip
         rotations = [_quat_z(angle) for angle in (0.0, 20.0, 0.0)]
         views.append(struct.pack(f"<{len(times)}f", *times))
         views.append(struct.pack(f"<{4 * len(rotations)}f", *(c for q in rotations for c in q)))
@@ -200,22 +200,36 @@ def files() -> dict[Path, bytes]:
     """Every generated fixture file and its bytes."""
     out: dict[Path, bytes] = {ANIMS / "Rig.glb": build_rig(None)}
     for clip in CLIPS:
-        path = ANIMS / f"A_Rig_{clip[0]}.glb"
+        name, _fps, _times, _frames, loop_mode = clip
+        path = ANIMS / f"A_Rig_{name}.glb"
         out[path] = build_rig(clip)
-        out[path.with_name(path.name + ".import")] = f"[remap]\n\nimporter={IMPORTER}\n".encode()
+        if loop_mode == 1:
+            settings = (
+                f"[remap]\n\nimporter={IMPORTER}\n\n[params]\n\n"
+                '_subresources={\n  "animations": {\n    '
+                f'"{name}": {{\n      "settings/loop_mode": 1\n    }}\n  }}\n}}\n'
+            )
+        else:
+            settings = f"[remap]\n\nimporter={IMPORTER}\n"
+        out[path.with_name(path.name + ".import")] = settings.encode()
     out[FIXTURE / "expected-anims.json"] = _json(
         {
             "params": {
                 "clips": [
                     {"name": name, "path": f"res://anims/A_Rig_{name}.glb", "fps": fps}
-                    for name, fps, _times, _frames in CLIPS
+                    for name, fps, _times, _frames, _loop_mode in CLIPS
                 ],
                 "skeletons": ["res://anims/Rig.glb"],
             },
             "result": {
                 "clips": {
-                    name: {"animation": name, "frame_count": frames, "bones": list(BONES)}
-                    for name, _fps, _times, frames in CLIPS
+                    name: {
+                        "animation": name,
+                        "frame_count": frames,
+                        "loop_mode": loop_mode,
+                        "bones": list(BONES),
+                    }
+                    for name, _fps, _times, frames, loop_mode in CLIPS
                 },
                 "skeletons": {"res://anims/Rig.glb": {"found": True, "bones": list(BONES)}},
             },

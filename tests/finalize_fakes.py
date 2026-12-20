@@ -249,6 +249,16 @@ class FakeStepRunner:
         folder.mkdir(parents=True, exist_ok=True)
         sources = {str(clip["name"]): clip.get("source", "authored") for clip in self.clips}
         hashes = {str(clip["name"]): str(clip["hash"]) for clip in self.clips}
+        loops = {
+            str(clip["name"]): bool(
+                clip.get(
+                    "loop",
+                    str(clip["name"])
+                    in {"Idle", "FightIdle", "Walk", "Run", "Down", "Held", "Talk", "Ride"},
+                )
+            )
+            for clip in self.clips
+        }
         records = []
         for name in inputs.get("clips", []):
             file_name = f"A_{request.collection}_{name}.glb"
@@ -262,6 +272,7 @@ class FakeStepRunner:
                     "frame_end": 10,
                     "frame_count": 10,
                     "fps": 30.0,
+                    "loop": loops.get(str(name), False),
                     "source": sources.get(str(name), "authored"),
                 }
             )
@@ -606,6 +617,7 @@ class FinalizeGodot(FakeGodotRunner):
         collision_edits: Mapping[str, Callable[[list[dict[str, str]]], list[dict[str, str]]]]
         | None = None,
         frame_counts: Mapping[str, int] | None = None,
+        loop_modes: Mapping[str, int] | None = None,
         clip_bones: Sequence[str] = ("root",),
         missing_clips: Sequence[str] = (),
         skeleton_bones: Mapping[str, Sequence[str]] | None = None,
@@ -620,6 +632,7 @@ class FinalizeGodot(FakeGodotRunner):
         self.mesh_edits = dict(mesh_edits or {})
         self.collision_edits = dict(collision_edits or {})
         self.frame_counts = dict(frame_counts or {})
+        self.loop_modes = dict(loop_modes or {})
         self.clip_bones = list(clip_bones)
         self.missing_clips = set(missing_clips)
         self.skeleton_bones = {key: list(value) for key, value in (skeleton_bones or {}).items()}
@@ -688,14 +701,33 @@ class FinalizeGodot(FakeGodotRunner):
         return {"meshes": reported_meshes, "collision": collision}
 
     def _anims(self, params: dict[str, Any]) -> dict[str, Any]:
+        from nmg_game_dev.godot.anims import LOOP_MODE_SETTING, LOOP_NONE, glb_animation_name
+        from nmg_game_dev.godot.project import extract_subresources
+
         clips: dict[str, Any] = {}
         for clip in params["clips"]:
             name = str(clip["name"])
             if name in self.missing_clips:
                 continue
+            if name in self.loop_modes:
+                loop_mode = self.loop_modes[name]
+            else:
+                loop_mode = LOOP_NONE
+                glb_file = self.file(str(clip["path"]))
+                settings_file = glb_file.with_name(glb_file.name + ".import")
+                if settings_file.is_file():
+                    sub, _span = extract_subresources(settings_file.read_text(encoding="utf-8"))
+                    if sub is not None and isinstance(sub.get("animations"), dict):
+                        anim_key = glb_animation_name(glb_file, name)
+                        entry = sub["animations"].get(anim_key)
+                        if isinstance(entry, dict) and isinstance(
+                            entry.get(LOOP_MODE_SETTING), int
+                        ):
+                            loop_mode = int(entry[LOOP_MODE_SETTING])
             clips[name] = {
                 "animation": name,
                 "frame_count": self.frame_counts.get(name, 9),
+                "loop_mode": loop_mode,
                 "bones": list(self.clip_bones),
             }
         skeletons: dict[str, Any] = {}

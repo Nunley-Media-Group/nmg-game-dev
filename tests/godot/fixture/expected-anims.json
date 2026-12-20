@@ -26,6 +26,7 @@
       "Walk": {
         "animation": "Walk",
         "frame_count": 24,
+        "loop_mode": 1,
         "bones": [
           "Hip",
           "Spine"
@@ -34,6 +35,7 @@
       "Wave": {
         "animation": "Wave",
         "frame_count": 15,
+        "loop_mode": 0,
         "bones": [
           "Hip",
           "Spine"
@@ -42,6 +44,7 @@
       "WaveUnslid": {
         "animation": "WaveUnslid",
         "frame_count": 25,
+        "loop_mode": 0,
         "bones": [
           "Hip",
           "Spine"

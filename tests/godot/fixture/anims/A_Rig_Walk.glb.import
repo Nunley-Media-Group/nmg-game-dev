@@ -1,3 +1,13 @@
 [remap]
 
 importer="animation_library"
+
+[params]
+
+_subresources={
+  "animations": {
+    "Walk": {
+      "settings/loop_mode": 1
+    }
+  }
+}

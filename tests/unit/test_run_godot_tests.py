@@ -614,10 +614,10 @@ def test_probe_fixture_expectations_satisfy_the_python_readers(tmp_path: Path) -
     from tests.godot.make_probe_fixtures import TERRAIN_VARIANT  # noqa: PLC0415
 
     anims = json.loads((FIXTURE / "expected-anims.json").read_text(encoding="utf-8"))["result"]
-    # Walk is authored from frame 0 to 24; Wave from frame 10 to 25 and exported slid to zero.
+    # Walk is authored from frame 0 to 24 (looping); Wave from frame 10 to 25 and slid to zero.
     plans = [
-        ClipPlan("Walk", tmp_path / "A_Rig_Walk.glb", 24.0, 24 - 0),
-        ClipPlan("Wave", tmp_path / "A_Rig_Wave.glb", 30.0, 25 - 10),
+        ClipPlan("Walk", tmp_path / "A_Rig_Walk.glb", 24.0, 24 - 0, loop=True),
+        ClipPlan("Wave", tmp_path / "A_Rig_Wave.glb", 30.0, 25 - 10, loop=False),
     ]
     assert verify_clips(plans, anims["clips"]) == {
         "Walk": ["Hip", "Spine"],
