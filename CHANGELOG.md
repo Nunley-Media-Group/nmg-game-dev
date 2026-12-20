@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-20
+
+### Features
+
+- Speech routing now supports Gemini speech alongside ElevenLabs, replaces the old browser surface choice with model and mode settings for Nano Banana, Lyria, and Gemini speech, adds safer Gemini key handling with Prepay-capped monthly credit guidance, and updates setup guides for direct Gemini use without browser automation. (#340)
+
 ## [0.48.0] - 2026-12-20
 
 ### Features

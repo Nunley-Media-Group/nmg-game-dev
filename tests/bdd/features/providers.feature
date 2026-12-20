@@ -42,3 +42,13 @@ Feature: Project provider routing configuration (nmg-providers.json)
     Then onboard-consumer interviews for all six roles and conditional local model skip
     And model-asset routes new 3D assets via models_3d with prompt override without mutating nmg-providers.json
     And the agent instruction block points agents at nmg-providers.json and get_provider_config
+
+  @AC8
+  Scenario: Shared Gemini foundation resolves, redacts, and fails closed on missing key or depleted credits
+    Given a project with GEMINI_API_KEY in .env
+    When nmg_game_dev.gemini loads the key and redacts it from an error message
+    Then the key matches .env and redacted text never leaks it
+    When no GEMINI_API_KEY is set
+    Then it raises gemini.api_key_missing with Prepay and Auto-Reload OFF guidance
+    And credits_depleted_error returns gemini.credits_depleted with no auto-retry
+
