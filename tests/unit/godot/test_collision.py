@@ -188,14 +188,33 @@ def test_write_collision_settings_strips_stale_mesh_and_character_physics(tmp_pa
     assert '"PATH:Keep"' in updated
 
 
+def test_write_collision_settings_does_not_swallow_following_param_braces(tmp_path: Path) -> None:
+    glb = tmp_path / "Pipe.glb"
+    glb.write_bytes(b"glb")
+    settings = import_settings_path(glb)
+    settings.write_text(
+        '[remap]\n\nimporter="scene"\n\n[params]\n\n_subresources=null\nother={"keep": true}\n',
+        encoding="utf-8",
+    )
+    rule = collision_rule_for("standard_prop")
+
+    assert write_collision_settings(glb, ["SM_Pipe"], rule) is True
+    updated = settings.read_text(encoding="utf-8")
+    assert 'other={"keep": true}' in updated
+    assert '"PATH:SM_Pipe"' in updated
+    assert write_collision_settings(glb, ["SM_Pipe"], rule) is False
+
+
 def test_write_collision_settings_adds_params_section_when_missing(tmp_path: Path) -> None:
     glb = tmp_path / "Rock.glb"
     glb.write_bytes(b"glb")
     settings = import_settings_path(glb)
     settings.write_text('[remap]\n\nimporter="scene"\n', encoding="utf-8")
-    assert write_collision_settings(glb, ["SM_Rock"], collision_rule_for("standard_prop")) is True
+    rule = collision_rule_for("standard_prop")
+    assert write_collision_settings(glb, ["SM_Rock"], rule) is True
     assert "[params]" in settings.read_text(encoding="utf-8")
     assert '"PATH:SM_Rock"' in settings.read_text(encoding="utf-8")
+    assert write_collision_settings(glb, ["SM_Rock"], rule) is False
 
 
 def test_verify_collision_passes_for_matching_shapes() -> None:

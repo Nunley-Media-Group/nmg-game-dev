@@ -373,7 +373,12 @@ def _merge_subresources(
 
 
 def _extract_subresources(text: str) -> tuple[dict[str, Any] | None, tuple[int, int] | None]:
-    """Locate ``_subresources={...}`` inside ``[params]`` and parse it if valid JSON."""
+    """Locate ``_subresources={...}`` inside ``[params]`` and parse it if valid JSON.
+
+    Only consumes braces when the value on the ``_subresources=`` line itself starts with ``{``,
+    so an empty or non-object value cannot swallow braces from a later key. Non-JSON Variant
+    literals inside ``_subresources`` return ``(None, span)`` so the caller rewrites that block.
+    """
     section = ""
     offset = 0
     for line in text.splitlines(keepends=True):
@@ -384,9 +389,13 @@ def _extract_subresources(text: str) -> tuple[dict[str, Any] | None, tuple[int, 
         elif section == "params" and stripped.startswith("_subresources"):
             eq = line.find("=")
             if eq != -1 and line[:eq].strip() == "_subresources":
-                brace = text.find("{", offset + eq + 1)
-                if brace == -1:
-                    return None, None
+                rhs = line[eq + 1 :].rstrip("\r\n")
+                trimmed = rhs.lstrip()
+                value_start = offset + eq + 1
+                value_end = value_start + len(rhs)
+                if not trimmed.startswith("{"):
+                    return None, (value_start, value_end)
+                brace = value_start + (len(rhs) - len(trimmed))
                 end = _matching_brace(text, brace)
                 if end is None:
                     return None, None
