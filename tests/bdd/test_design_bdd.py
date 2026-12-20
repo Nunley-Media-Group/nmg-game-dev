@@ -408,3 +408,36 @@ def _contract_installed(ctx: dict[str, Any]) -> None:
 def _block_links_contract(ctx: dict[str, Any]) -> None:
     claude_md = (ctx["consumer"] / "CLAUDE.md").read_text(encoding="utf-8")
     assert claude_md.count("docs/nmg-game-dev/design-contract.md") == 1
+
+
+# --- SCN008 ------------------------------
+
+
+@scenario(FEATURE, "Scaffolding a single named entry leaves the others planned")
+def test_scaffolding_a_single_named_entry_leaves_the_others_planned() -> None:
+    """#327 AC1-AC3: naming First Light scaffolds only that mission and leaves others planned."""
+
+
+@when('design scaffold runs for "First Light"')
+def _scaffold_single_entry(state: dict[str, Any]) -> None:
+    out, err = io.StringIO(), io.StringIO()
+    code = design_main(
+        ["scaffold", "--project", str(state["root"]), "First Light"], stdout=out, stderr=err
+    )
+    state["out"], state["exit"] = out.getvalue(), code
+    state["err"] = err.getvalue()
+
+
+@then("it creates only game/missions/FirstLight.tres and reports no line for OldTown or Stamina")
+def _only_first_light_created(state: dict[str, Any]) -> None:
+    assert state["exit"] == 0, state["err"]
+    assert set(_game_files(state["root"])) == {"game/project.godot", MISSION_FILE}
+    assert state["out"].splitlines() == [f"created mission FirstLight: {MISSION_FILE}"]
+
+
+@then("FirstLight is scaffolded while OldTown and Stamina remain planned")
+def _only_first_light_marked(state: dict[str, Any]) -> None:
+    statuses = _statuses(state["root"])
+    assert statuses["FirstLight"] == "scaffolded"
+    assert statuses["OldTown"] == "planned"
+    assert statuses["Stamina"] == "planned"

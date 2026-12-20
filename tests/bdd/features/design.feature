@@ -52,3 +52,10 @@ Feature: Markdown design docs drive finalization and Godot scaffolding
     When onboard-consumer runs
     Then docs/nmg-game-dev/design-contract.md is installed and the existing docs/design file is untouched
     And the CLAUDE.md nmg-game-dev block links the design contract
+
+  @SCN008
+  Scenario: Scaffolding a single named entry leaves the others planned
+    Given planned entries OldTown (region), FirstLight (mission in OldTown), and Stamina (system)
+    When design scaffold runs for "First Light"
+    Then it creates only game/missions/FirstLight.tres and reports no line for OldTown or Stamina
+    And FirstLight is scaffolded while OldTown and Stamina remain planned
