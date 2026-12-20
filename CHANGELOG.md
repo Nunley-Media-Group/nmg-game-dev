@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-20
+
+### Features
+
+- New Godot projects now map confirm and cancel actions to gamepad face buttons alongside keyboard keys on all controllers. Existing projects missing those actions gain them on the next setup run without overwriting custom bindings or reformatting multi-line settings. (#322)
+
 ## [0.63.0] - 2026-12-20
 
 ### Features
