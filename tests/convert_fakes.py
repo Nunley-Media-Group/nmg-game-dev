@@ -153,6 +153,8 @@ class Collaborators:
     scaffold_calls: int = 0
     preflight_calls: int = 0
     preflight_error: PipelineError | None = None
+    collections_by_name: dict[str, set[str]] | None = None
+    collection_calls: list[Path] = field(default_factory=list)
 
     def onboard(self, root: Path) -> object:
         self.onboard_calls.append(root)
@@ -213,6 +215,16 @@ class Collaborators:
             raise self.preflight_error
         return None
 
+    def list_collections(self, blend: Path) -> frozenset[str]:
+        self.collection_calls.append(blend)
+        if self.collections_by_name is not None:
+            for key in (blend.as_posix(), blend.name, blend.stem):
+                if key in self.collections_by_name:
+                    return frozenset(self.collections_by_name[key])
+            return frozenset()
+        stem = blend.stem.removesuffix("_rigged")
+        return frozenset({stem.capitalize(), stem})
+
     def kwargs(self) -> dict[str, object]:
         """The collaborator keyword arguments for ``run_convert``."""
         return {
@@ -221,6 +233,7 @@ class Collaborators:
             "import_wav": self.import_wav,
             "scaffold": self.scaffold,
             "preflight": self.preflight,
+            "list_collections": self.list_collections,
         }
 
 

@@ -72,11 +72,24 @@ def test_deletions_name_only_existing_unreal_paths(tmp_path: Path) -> None:
 def test_missing_source_is_an_item_problem(tmp_path: Path) -> None:
     root = make_unreal_consumer(tmp_path / "Game", commit=False)
     (root / "SourceArt" / "Props" / "crate.blend").unlink()
-    crate = next(item for item in discover(root).assets if item.name == "Crate")
+    calls: list[Path] = []
+
+    def reader(path: Path) -> frozenset[str]:
+        calls.append(path)
+        return frozenset({"Hero"})
+
+    crate = next(
+        item for item in discover(root, list_collections=reader).assets if item.name == "Crate"
+    )
     assert crate.source is None
     assert crate.problem is not None
     assert crate.problem.code == "convert.source_missing"
+    assert "Crate.blend" in crate.problem.message
+    assert "Crate_rigged.blend" in crate.problem.message
     assert "Crate.blend" in crate.problem.remediation
+    assert "Crate_rigged.blend" in crate.problem.remediation
+    # Only Hero's candidate was inspected; Crate had no candidates.
+    assert [path.name for path in calls] == ["HERO.blend"]
 
 
 def test_several_sources_are_ambiguous(tmp_path: Path) -> None:
@@ -134,3 +147,68 @@ def test_discover_includes_planned_audio_systems_only(tmp_path: Path) -> None:
         ScaffoldItem("system", "Inventory"),
         ScaffoldItem("system", "Sound"),
     ]
+
+
+def test_selects_rigged_candidate_containing_collection_over_stale_exact_name(
+    tmp_path: Path,
+) -> None:
+    """#311 AC1: stale Hero.blend without collection is skipped in favor of Hero_rigged.blend."""
+    root = make_unreal_consumer(tmp_path / "Game", commit=False)
+    rigged = root / "SourceArt" / "Characters" / "hero_rigged.blend"
+    rigged.write_bytes(b"blend")
+    stale = root / "SourceArt" / "Characters" / "HERO.blend"
+    collections: dict[Path, frozenset[str]] = {
+        stale: frozenset({"OldScene"}),
+        rigged: frozenset({"Hero", "Rig"}),
+        root / "SourceArt" / "Props" / "crate.blend": frozenset({"Crate"}),
+    }
+
+    plan = discover(root, list_collections=collections.__getitem__)
+    hero = next(item for item in plan.assets if item.name == "Hero")
+    crate = next(item for item in plan.assets if item.name == "Crate")
+    assert hero.problem is None and hero.source == rigged
+    assert crate.problem is None and crate.source == root / "SourceArt" / "Props" / "crate.blend"
+
+
+def test_no_candidate_containing_collection_reports_source_collection_missing(
+    tmp_path: Path,
+) -> None:
+    """#311 AC3: candidates without the <Name> collection fail up front naming each checked."""
+    root = make_unreal_consumer(tmp_path / "Game", commit=False)
+    rigged = root / "SourceArt" / "Characters" / "hero_rigged.blend"
+    rigged.write_bytes(b"blend")
+    calls: list[Path] = []
+
+    def reader(path: Path) -> frozenset[str]:
+        calls.append(path)
+        return frozenset({"Crate"}) if path.name == "crate.blend" else frozenset({"Other"})
+
+    hero = next(
+        item for item in discover(root, list_collections=reader).assets if item.name == "Hero"
+    )
+    assert hero.source is None
+    assert hero.problem is not None
+    assert hero.problem.code == "convert.source_collection_missing"
+    assert "SourceArt/Characters/HERO.blend" in hero.problem.message
+    assert "SourceArt/Characters/hero_rigged.blend" in hero.problem.message
+    assert "Hero" in hero.problem.remediation
+    # Each candidate file is inspected at most once per discover().
+    assert len(calls) == len(set(calls))
+
+
+def test_multiple_candidates_with_collection_remain_ambiguous(tmp_path: Path) -> None:
+    """#311 AC5: two candidates that both contain <Name> fail with convert.source_ambiguous."""
+    root = make_unreal_consumer(tmp_path / "Game", commit=False)
+    rigged = root / "SourceArt" / "Characters" / "hero_rigged.blend"
+    rigged.write_bytes(b"blend")
+
+    hero = next(
+        item
+        for item in discover(root, list_collections=lambda _p: frozenset({"Hero", "Crate"})).assets
+        if item.name == "Hero"
+    )
+    assert hero.source is None
+    assert hero.problem is not None
+    assert hero.problem.code == "convert.source_ambiguous"
+    assert "SourceArt/Characters/HERO.blend" in hero.problem.message
+    assert "SourceArt/Characters/hero_rigged.blend" in hero.problem.message
