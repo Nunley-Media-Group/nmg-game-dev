@@ -892,7 +892,7 @@ func test_stop_all_stops_players_kills_fades_releases_streams_and_clears_state()
 	check_eq(audio.current_music(), &"", "current_music cleared")
 	check_eq(audio.get("_ducked"), false, "duck state cleared")
 	check((audio.get("_fades") as Dictionary).is_empty(), "fade bookkeeping cleared")
-	check(pos_player != null and not is_instance_valid(pos_player), "positional player freed")
+	check(not is_instance_valid(pos_player), "positional player freed")
 	for child: Node in audio.get_children():
 		check(not (child is AudioStreamPlayer3D), "no positional player remains")
 		var player: AudioStreamPlayer = child as AudioStreamPlayer
@@ -925,11 +925,12 @@ func test_exit_tree_runs_stop_all_automatically() -> void:
 		if child is AudioStreamPlayer3D:
 			pos_player = child as AudioStreamPlayer3D
 
+	check(pos_player != null and pos_player.playing, "positional player playing before exit")
 	_tree().root.remove_child(audio)
 	check_eq(audio.current_music(), &"", "current_music cleared on exit")
 	check_eq(audio.get("_ducked"), false, "duck state cleared on exit")
 	check((audio.get("_fades") as Dictionary).is_empty(), "fades cleared on exit")
-	check(pos_player != null and not is_instance_valid(pos_player), "positional freed on exit")
+	check(not is_instance_valid(pos_player), "positional freed on exit")
 	for child: Node in audio.get_children():
 		var player: AudioStreamPlayer = child as AudioStreamPlayer
 		if player != null:
