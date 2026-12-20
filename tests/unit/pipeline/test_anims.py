@@ -157,6 +157,7 @@ class TestExportPerClip:
             "frame_end": 10,
             "frame_count": 10,
             "fps": 30.0,
+            "loop": True,
             "source": "authored",
         }
 
@@ -398,7 +399,12 @@ class TestImportPerClip:
     ) -> None:
         folder = request_for.export_root / "Props" / "Crate" / "Animations"
         folder.mkdir(parents=True)
-        kept = '[remap]\n\nimporter="animation_library"\nuid="uid://keep"\n'
+        # Matching importer + loop_mode is kept verbatim, including uid.
+        kept = (
+            '[remap]\n\nimporter="animation_library"\nuid="uid://keep"\n\n'
+            "[params]\n\n"
+            '_subresources={"animations": {"Idle": {"settings/loop_mode": 1}}}\n'
+        )
         (folder / "A_Crate_Idle.glb.import").write_text(kept, encoding="utf-8")
 
         _finalize(request_for, tmp_path, jobs, clips=[IDLE])
@@ -549,7 +555,12 @@ class TestCompatibleSkeletons:
         def unloadable(params: dict[str, Any]) -> dict[str, Any]:
             return {
                 "clips": {
-                    clip["name"]: {"animation": clip["name"], "frame_count": 9, "bones": ["root"]}
+                    clip["name"]: {
+                        "animation": clip["name"],
+                        "frame_count": 9,
+                        "loop_mode": 1,
+                        "bones": ["root"],
+                    }
                     for clip in params["clips"]
                 },
                 "skeletons": {OTHER: {"found": False, "bones": []}},
@@ -648,3 +659,96 @@ class TestRequestCompatibleWith:
                 export_root=tmp_path,
                 compatible_with=("Props/Crate",),
             )
+
+
+class TestAnimationLoop:
+    def test_loop_only_change_refinalizes_only_that_clip(
+        self, request_for: FinalizeRequest, tmp_path: Path, jobs: list[int]
+    ) -> None:
+        _finalize(
+            request_for,
+            tmp_path,
+            jobs,
+            clips=[{**IDLE, "loop": True}, {**WALK, "loop": True}],
+        )
+        sidecar_before = {c["name"]: c["loop"] for c in _sidecar(request_for)["clips"]}
+        assert sidecar_before == {"Idle": True, "Walk": True}
+
+        result, runner, godot = _finalize(
+            request_for,
+            tmp_path,
+            jobs,
+            clips=[{**IDLE, "loop": True}, {**WALK, "hash": "hash-walk-loop-off", "loop": False}],
+        )
+        assert [call["inputs"]["clips"] for call in _export_calls(runner)] == [["Walk"]]
+        assert _clip_imports(godot) == [["Walk"]]
+        sidecar_after = {c["name"]: c["loop"] for c in _sidecar(request_for)["clips"]}
+        assert sidecar_after == {"Idle": True, "Walk": False}
+        hits = {c["name"]: c["import_cache_hit"] for c in _anim_result(result)["clips"]}
+        assert hits == {"Idle": True, "Walk": False}
+
+    def test_hand_edited_loop_mode_triggers_reimport_and_mismatch_fails(
+        self, request_for: FinalizeRequest, tmp_path: Path, jobs: list[int]
+    ) -> None:
+        _finalize(request_for, tmp_path, jobs, clips=[{**WALK, "loop": True}])
+        settings = (
+            request_for.export_root / "Props" / "Crate" / "Animations" / "A_Crate_Walk.glb.import"
+        )
+        settings.write_text(
+            '[remap]\n\nimporter="animation_library"\n\n[params]\n\n'
+            '_subresources={"animations": {"Walk": {"settings/loop_mode": 0}}}\n',
+            encoding="utf-8",
+        )
+        result, _runner, godot = _finalize(
+            request_for, tmp_path, jobs, clips=[{**WALK, "loop": True}]
+        )
+        assert _clip_imports(godot) == [["Walk"]]
+        assert _anim_result(result)["clips"][0]["import_cache_hit"] is False
+
+        with pytest.raises(PipelineError) as info:
+            _finalize(
+                request_for,
+                tmp_path,
+                jobs,
+                clips=[{**WALK, "loop": True}],
+                godot=_godot(tmp_path, loop_modes={"Walk": 0}),
+                force=True,
+            )
+        assert info.value.code == "import_anims.clip_mismatch"
+        assert "Walk" in info.value.message
+        assert "LOOP_LINEAR (1)" in info.value.message
+        assert "LOOP_NONE (0)" in info.value.message
+
+    def test_legacy_sidecar_entry_without_loop_defaults_to_non_looping(
+        self, request_for: FinalizeRequest, tmp_path: Path
+    ) -> None:
+        desktop = request_for.export_root / "Props" / "Crate" / "Desktop" / "Crate.glb"
+        desktop.parent.mkdir(parents=True, exist_ok=True)
+        desktop.write_bytes(b"glb")
+        clip_file = request_for.export_root / "Props" / "Crate" / "Animations" / "A_Crate_Walk.glb"
+        clip_file.parent.mkdir(parents=True, exist_ok=True)
+        clip_file.write_bytes(b"glb")
+        godot = _godot(tmp_path)
+        cache = ArtifactCache(tmp_path / "cache")
+        out = run_import_anims(
+            request_for,
+            cache=cache,
+            job_dir=tmp_path / "job",
+            exported=[
+                {
+                    "name": "Walk",
+                    "file": "A_Crate_Walk.glb",
+                    "frame_start": 1,
+                    "frame_end": 10,
+                    "frame_count": 10,
+                    "fps": 30.0,
+                    "output_hash": "legacy-hash",
+                }
+            ],
+            client=lambda: godot,
+            force=False,
+        )
+        assert out["clips"][0]["cache_hit"] is False
+        assert '"settings/loop_mode": 0' in clip_file.with_name(
+            "A_Crate_Walk.glb.import"
+        ).read_text(encoding="utf-8")

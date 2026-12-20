@@ -146,6 +146,7 @@ def test_the_contract_error_table_lists_every_import_code_with_a_remediation() -
         "import_godot.collision_mismatch",
         "import_godot.terrain_height_mismatch",
         "import_anims.clip_mismatch",
+        "finalize.clip_loop_invalid",
         "import_anims.failed",
         "audio.ffmpeg_not_found",
     }
