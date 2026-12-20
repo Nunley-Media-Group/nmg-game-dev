@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-20
+
+### Features
+
+- Game code can now trigger screenshots at named gameplay moments, including capturing several moments in one run or matching the first request of any name. The screenshot command and tool accept repeatable moment names, derive separate output files when multiple moments are requested, treat the delay setting as a timeout in event mode, and report missing or invalid moment names without taking fallback images. (#320)
+
 ## [0.54.1] - 2026-12-20
 
 ### Bug Fixes
