@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-20
+
+### Features
+
+- Direct game launches can now pass a wall-clock timeout option that stops hung runs with an error naming the option and limit and exits with code 124 through the clean shutdown sequence, ignoring pause state and time scale. Invalid values fail immediately with exit code 1, desktop runs also include a watchdog thread to stop blocked main threads with a non-zero exit code, and runs combining a timeout with screenshot capture end cleanly once on whichever finishes first. (#334)
+
 ## [0.59.0] - 2026-12-20
 
 ### Features
