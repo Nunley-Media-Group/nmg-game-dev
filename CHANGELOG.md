@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-20
+
+### Features
+
+- Design scaffolding now accepts optional entry names so developers can create Godot files for selected regions, missions, or systems without touching or marking the rest of the backlog, and reports unknown or asset entry names before writing anything. (#327)
+
 ## [0.52.0] - 2026-12-20
 
 ### Features
