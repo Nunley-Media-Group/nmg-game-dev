@@ -309,7 +309,16 @@ def _creates_three_files(state: dict[str, Any]) -> None:
         assert node in scene
     mission = (root / MISSION_FILE).read_text(encoding="utf-8")
     assert 'script_class="NmgMissionDefinition"' in mission
-    for field in ("mission_name", "act", "region", "depends_on", "design_doc_path"):
+    for field in (
+        "mission_name",
+        "act",
+        "region",
+        "depends_on",
+        "design_doc_path",
+        "runtime_scene",
+        "runtime",
+        "rewards",
+    ):
         assert f"\n{field} = " in mission
     assert "class_name StaminaComponent\nextends Node\n" in (root / SYSTEM_FILE).read_text("utf-8")
 
@@ -441,3 +450,94 @@ def _only_first_light_marked(state: dict[str, Any]) -> None:
     assert statuses["FirstLight"] == "scaffolded"
     assert statuses["OldTown"] == "planned"
     assert statuses["Stamina"] == "planned"
+
+
+# --- SCN009 ------------------------------
+
+
+@scenario(FEATURE, "Mission status follows its runtime scene across scaffold and sync")
+def test_mission_status_follows_its_runtime_scene_across_scaffold_and_sync() -> None:
+    """#321 AC6-AC7: valid runtime_scene sets implemented (kept by sync); removing returns scaffolded."""
+
+
+@given("a scaffolded mission FirstLight whose .tres links an existing runtime_scene")
+def _mission_with_runtime_scene(state: dict[str, Any]) -> None:
+    root: Path = state["root"]
+    _write(root, "regions/old-town.md", REGION)
+    _write(root, "missions/first-light.md", MISSION)
+    assert _sync(state) == 0
+    assert _scaffold(state) == 0
+    scene = root / "game" / "missions" / "first_light.tscn"
+    scene.parent.mkdir(parents=True, exist_ok=True)
+    scene.write_text("[gd_scene format=3]\n", encoding="utf-8")
+    tres = root / MISSION_FILE
+    text = tres.read_text(encoding="utf-8").replace(
+        'runtime_scene = ""', 'runtime_scene = "res://missions/first_light.tscn"'
+    )
+    tres.write_text(text, encoding="utf-8")
+    state["mission_bytes"] = tres.read_bytes()
+
+
+@when("design scaffold runs and design sync runs afterwards")
+def _scaffold_then_sync(state: dict[str, Any]) -> None:
+    assert _scaffold(state) == 0, state["err"]
+    state["scaffold_out"] = state["out"]
+    assert _sync(state) == 0, state["err"]
+
+
+@then("FirstLight is reported unchanged with status implemented and survives sync")
+def _first_light_implemented(state: dict[str, Any]) -> None:
+    assert f"unchanged mission FirstLight: {MISSION_FILE}" in state["scaffold_out"]
+    assert (state["root"] / MISSION_FILE).read_bytes() == state["mission_bytes"]
+    assert _statuses(state["root"])["FirstLight"] == "implemented"
+
+
+@then("clearing runtime_scene drops FirstLight back to scaffolded on the next scaffold")
+def _clearing_runtime_demotes(state: dict[str, Any]) -> None:
+    tres = state["root"] / MISSION_FILE
+    text = tres.read_text(encoding="utf-8").replace(
+        'runtime_scene = "res://missions/first_light.tscn"', 'runtime_scene = ""'
+    )
+    tres.write_text(text, encoding="utf-8")
+    assert _scaffold(state) == 0, state["err"]
+    assert _statuses(state["root"])["FirstLight"] == "scaffolded"
+
+
+# --- SCN010 ------------------------------
+
+
+@scenario(FEATURE, "A broken mission runtime_scene is reported without stopping other entries")
+def test_broken_mission_runtime_scene_is_reported() -> None:
+    """#321 AC8: missing runtime_scene prints design.mission_runtime_missing and continues."""
+
+
+@given("planned entries OldTown (region) and FirstLight (mission) with a missing runtime_scene")
+def _mission_with_missing_runtime(state: dict[str, Any]) -> None:
+    root: Path = state["root"]
+    _write(root, "regions/old-town.md", REGION)
+    _write(root, "missions/first-light.md", MISSION)
+    assert _sync(state) == 0
+    tres = root / MISSION_FILE
+    tres.parent.mkdir(parents=True, exist_ok=True)
+    tres.write_text(
+        '[gd_resource type="Resource" script_class="NmgMissionDefinition" format=3]\n\n'
+        "[resource]\n"
+        'runtime_scene = "res://missions/nope.tscn"\n',
+        encoding="utf-8",
+    )
+
+
+@then("it reports design.mission_runtime_missing for FirstLight and exits 1")
+def _reports_mission_runtime_missing(state: dict[str, Any]) -> None:
+    assert state["exit"] == 1
+    assert (
+        "error design.mission_runtime_missing FirstLight: res://missions/nope.tscn"
+        in state["out"].splitlines()
+    )
+
+
+@then("OldTown still scaffolds while FirstLight is not marked implemented")
+def _old_town_scaffolds_first_light_not_implemented(state: dict[str, Any]) -> None:
+    assert f"created region OldTown: {REGION_FILE}" in state["out"].splitlines()
+    assert (state["root"] / REGION_FILE).is_file()
+    assert _statuses(state["root"])["FirstLight"] != "implemented"

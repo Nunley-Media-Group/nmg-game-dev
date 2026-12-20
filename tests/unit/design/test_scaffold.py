@@ -98,6 +98,9 @@ act = 2
 region = &"OldTown"
 depends_on = Array[StringName]([&"OldTown", &"Crate"])
 design_doc_path = "docs/design/missions/find-key.md"
+runtime_scene = ""
+runtime = null
+rewards = Array[Resource]([])
 """
 
 SYSTEM_GD = """\
@@ -713,3 +716,147 @@ def test_duplicate_sound_records_audio_error_and_continues_scaffolding(tmp_path:
     assert "Theme.ogg" in error.detail and "Theme.wav" in error.detail
     assert error.remediation is not None
     assert "Theme.ogg" in error.remediation and "Theme.wav" in error.remediation
+
+
+# --- Mission runtime fields & implemented status (#321 AC4-AC9) ----------------------------------
+
+
+def test_mission_with_existing_runtime_scene_becomes_implemented_and_survives_sync(
+    tmp_path: Path,
+) -> None:
+    """#321 AC5 & AC6: valid runtime_scene marks mission implemented without touching the file."""
+    root = _full_project(tmp_path)
+    scene = root / "game" / "missions" / "find_key.tscn"
+    scene.parent.mkdir(parents=True)
+    scene.write_text("[gd_scene format=3]\n", encoding="utf-8")
+    tres = root / MISSION_FILE
+    authored = (
+        '[gd_resource type="Resource" script_class="GameMission" format=3]\n\n'
+        '[ext_resource type="Script" path="res://game_mission.gd" id="1_sub"]\n\n'
+        "[resource]\n"
+        'script = ExtResource("1_sub")\n'
+        'mission_name = "Find Key"\n'
+        'runtime_scene = "res://missions/find_key.tscn"\n'
+        "runtime = null\n"
+        'custom_tag = "keep"\n'
+    )
+    tres.write_text(authored, encoding="utf-8")
+    before = tres.read_bytes()
+
+    report = _run(root)
+
+    assert report.failed is False
+    assert f"unchanged mission FindKey: {MISSION_FILE}" in _texts(report)
+    assert tres.read_bytes() == before
+    assert _statuses(root)["FindKey"] == "implemented"
+
+    _sync(root)
+    assert _statuses(root)["FindKey"] == "implemented"
+
+
+def test_mission_with_ext_or_sub_resource_runtime_becomes_implemented(tmp_path: Path) -> None:
+    """#321 AC6: ExtResource and SubResource runtime declarations mark a mission implemented."""
+    root = _project(
+        tmp_path,
+        {
+            "missions/ext-mission.md": "---\ntype: mission\nname: ExtMission\n---\n",
+            "missions/sub-mission.md": "---\ntype: mission\nname: SubMission\n---\n",
+        },
+    )
+    ext_tres = root / "game/missions/ExtMission.tres"
+    ext_tres.parent.mkdir(parents=True)
+    ext_tres.write_text(
+        '[gd_resource type="Resource" script_class="NmgMissionDefinition" format=3]\n\n'
+        '[ext_resource type="Resource" path="res://data/m.tres" id="2_rt"]\n\n'
+        "[resource]\n"
+        'runtime = ExtResource("2_rt")\n',
+        encoding="utf-8",
+    )
+    sub_tres = root / "game/missions/SubMission.tres"
+    sub_tres.write_text(
+        '[gd_resource type="Resource" script_class="NmgMissionDefinition" format=3]\n\n'
+        '[sub_resource type="Resource" id="Sub_rt"]\n\n'
+        "[resource]\n"
+        'runtime = SubResource("Sub_rt")\n',
+        encoding="utf-8",
+    )
+
+    report = _run(root)
+
+    assert report.failed is False
+    assert _statuses(root) == {"ExtMission": "implemented", "SubMission": "implemented"}
+
+
+def test_mission_without_runtime_drops_back_from_implemented_to_scaffolded(tmp_path: Path) -> None:
+    """#321 AC7: removing runtime_scene and runtime drops status back to scaffolded."""
+    root = _full_project(tmp_path)
+    _run(root)
+    backlog.update_statuses(backlog_path(root), {"FindKey": "implemented"})
+
+    report = _run(root)
+
+    assert report.failed is False
+    assert _statuses(root)["FindKey"] == "scaffolded"
+
+
+def test_mission_with_missing_runtime_scene_reports_error_and_demotes_implemented(
+    tmp_path: Path,
+) -> None:
+    """#321 AC8: missing runtime_scene prints design.mission_runtime_missing and continues."""
+    root = _full_project(tmp_path)
+    tres = root / MISSION_FILE
+    tres.parent.mkdir(parents=True, exist_ok=True)
+    tres.write_text(
+        '[gd_resource type="Resource" script_class="NmgMissionDefinition" format=3]\n\n'
+        "[resource]\n"
+        'runtime_scene = "res://missions/missing.tscn"\n',
+        encoding="utf-8",
+    )
+    backlog.update_statuses(backlog_path(root), {"FindKey": "implemented"})
+
+    report = _run(root)
+
+    assert report.failed is True
+    texts = _texts(report)
+    assert "error design.mission_runtime_missing FindKey: res://missions/missing.tscn" in texts
+    assert f"created region OldTown: {REGION_FILE}" in texts
+    assert f"created system Inventory: {SYSTEM_FILE}" in texts
+    assert _statuses(root)["FindKey"] == "scaffolded"
+
+
+def test_mission_with_escaping_runtime_scene_path_is_reported_missing(tmp_path: Path) -> None:
+    """#321 AC8: res:// path escaping game/ is treated as missing runtime."""
+    root = _full_project(tmp_path)
+    secret = root / "outside.tscn"
+    secret.write_text("[gd_scene format=3]\n", encoding="utf-8")
+    tres = root / MISSION_FILE
+    tres.parent.mkdir(parents=True, exist_ok=True)
+    tres.write_text(
+        '[gd_resource type="Resource" script_class="NmgMissionDefinition" format=3]\n\n'
+        "[resource]\n"
+        'runtime_scene = "res://../outside.tscn"\n',
+        encoding="utf-8",
+    )
+
+    report = _run(root)
+
+    assert report.failed is True
+    assert "error design.mission_runtime_missing FindKey: res://../outside.tscn" in _texts(report)
+    assert _statuses(root)["FindKey"] == "planned"
+
+
+def test_unreadable_mission_tres_leaves_file_and_status_untouched(tmp_path: Path) -> None:
+    """#321 AC9: corrupt or non-UTF-8 mission .tres does not fail or alter status."""
+    root = _full_project(tmp_path)
+    tres = root / MISSION_FILE
+    tres.parent.mkdir(parents=True, exist_ok=True)
+    tres.write_bytes(b"\xff\xfe not a tres")
+    backlog.update_statuses(backlog_path(root), {"FindKey": "implemented"})
+
+    report = _run(root)
+
+    assert report.failed is False
+    assert f"unchanged mission FindKey: {MISSION_FILE}" in _texts(report)
+    assert f"created region OldTown: {REGION_FILE}" in _texts(report)
+    assert tres.read_bytes() == b"\xff\xfe not a tres"
+    assert _statuses(root)["FindKey"] == "implemented"

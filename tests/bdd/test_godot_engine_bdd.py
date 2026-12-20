@@ -720,6 +720,9 @@ def _scaffolded_files(state: dict[str, Any]) -> None:
         'region = &"OldTown"\n'
         'depends_on = Array[StringName]([&"OldTown"])\n'
         'design_doc_path = "docs/design/missions/first-light.md"\n'
+        'runtime_scene = ""\n'
+        "runtime = null\n"
+        "rewards = Array[Resource]([])\n"
     )
     assert (root / _SYSTEM_GD).read_text(encoding="utf-8") == (
         "## The Stealth system.\n"
