@@ -1,7 +1,7 @@
 """External image ingestion for textures and 2D game art (#341).
 
 Ingests externally generated images (such as Nano Banana output from Antigravity's
-``image-generator`` subagent or the Gemini web app under a Google AI Ultra subscription) into the
+``image-generator`` subagent or the Gemini API ``gemini-nano-banana-3``) into the
 exact same deterministic finishing pipeline used by local ``mflux`` runs:
 
 - ``import_texture``: validates input, resizes to a power-of-two square resolution, applies

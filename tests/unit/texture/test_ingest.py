@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import json
+import sys
+import types as pytypes
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -15,7 +19,10 @@ from nmg_game_dev.texture import art_finish, generate, ingest
 from nmg_game_dev.texture.__main__ import main as texture_main
 from nmg_game_dev.texture.errors import TextureGenError
 from nmg_game_dev.texture.gemini_image import (
+    DEFAULT_TIMEOUT_MS,
+    GEMINI_API_VERSION,
     GEMINI_IMAGE_MODEL,
+    GoogleGenAIImageGenerator,
     generate_art_gemini,
     generate_texture_gemini,
 )
@@ -311,3 +318,107 @@ def test_cli_import_and_status_report_nano_banana(
     assert imported["provider"] == "nano-banana" and imported["take"] == 1
 
     assert generate.backend_status(env={})["nano-banana"] == "available"
+
+
+def test_google_genai_generator_timeout_retry_redaction_and_decoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    secret = "AIzaSySUPERSECRET999"
+    captured: dict[str, Any] = {}
+    png = _png_bytes(_make_rgb_image(32))
+    b64_payload = base64.b64encode(png).decode("ascii")
+    response_holder: dict[str, Any] = {}
+
+    class _HttpRetryOptions:
+        def __init__(self, *, attempts: int) -> None:
+            self.attempts = attempts
+
+    class _HttpOptions:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+
+    class _ImageConfig:
+        def __init__(self, *, aspect_ratio: str) -> None:
+            self.aspect_ratio = aspect_ratio
+
+    class _GenerateContentConfig:
+        def __init__(self, **kwargs: Any) -> None:
+            self.kwargs = kwargs
+
+    class _Models:
+        def generate_content(self, *, model: str, contents: str, config: Any) -> Any:
+            captured["model"] = model
+            captured["contents"] = contents
+            captured["config"] = config
+            outcome = response_holder["outcome"]
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    class _Client:
+        def __init__(self, *, api_key: str, http_options: Any) -> None:
+            captured["api_key"] = api_key
+            captured["http_options"] = http_options
+            self.models = _Models()
+
+    fake_genai = pytypes.SimpleNamespace(Client=_Client)
+    fake_types = pytypes.SimpleNamespace(
+        HttpRetryOptions=_HttpRetryOptions,
+        HttpOptions=_HttpOptions,
+        ImageConfig=_ImageConfig,
+        GenerateContentConfig=_GenerateContentConfig,
+    )
+    monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
+    monkeypatch.setitem(sys.modules, "google.genai.types", fake_types)
+
+    gen = GoogleGenAIImageGenerator(secret)
+
+    # 1. Base64 string image bytes decode cleanly, and v1beta + timeout + attempts=1 are set.
+    part = pytypes.SimpleNamespace(inline_data=pytypes.SimpleNamespace(data=b64_payload))
+    response_holder["outcome"] = pytypes.SimpleNamespace(
+        candidates=[pytypes.SimpleNamespace(content=pytypes.SimpleNamespace(parts=[part]))]
+    )
+    decoded = gen.generate_image(
+        "red brick", model=GEMINI_IMAGE_MODEL, aspect_ratio="1:1", transparent=True
+    )
+    assert decoded == png
+    assert captured["api_key"] == secret
+    assert captured["http_options"].kwargs["api_version"] == GEMINI_API_VERSION
+    assert captured["http_options"].kwargs["timeout"] == DEFAULT_TIMEOUT_MS
+    assert captured["http_options"].kwargs["retry_options"].attempts == 1
+    assert "transparent" in captured["contents"].lower()
+
+    # 2. Empty response raises gemini.generation_failed.
+    response_holder["outcome"] = pytypes.SimpleNamespace(candidates=[])
+    with pytest.raises(GeminiError) as empty_err:
+        gen.generate_image("red brick", model=GEMINI_IMAGE_MODEL)
+    assert empty_err.value.code == "gemini.generation_failed"
+
+    # 3. SDK error echoing the key is redacted to '***'.
+    response_holder["outcome"] = RuntimeError(f"bad request using key {secret}")
+    with pytest.raises(GeminiError) as leak_err:
+        gen.generate_image("red brick", model=GEMINI_IMAGE_MODEL)
+    assert leak_err.value.code == "gemini.generation_failed"
+    assert secret not in leak_err.value.message
+    assert "***" in leak_err.value.message
+
+    # 4. SDK HTTP 429 error maps to gemini.credits_depleted with redacted key.
+    response_holder["outcome"] = RuntimeError(f"HTTP 429 RESOURCE_EXHAUSTED key={secret}")
+    with pytest.raises(GeminiError) as depleted_err:
+        gen.generate_image("red brick", model=GEMINI_IMAGE_MODEL)
+    assert depleted_err.value.code == "gemini.credits_depleted"
+    assert secret not in depleted_err.value.message
+
+
+def test_google_genai_generator_missing_sdk_raises_dependency_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    def _fail_import(name: str) -> Any:
+        raise ImportError(f"No module named {name}")
+
+    monkeypatch.setattr(importlib, "import_module", _fail_import)
+    with pytest.raises(GeminiError) as caught:
+        GoogleGenAIImageGenerator("dummy").generate_image("stone", model=GEMINI_IMAGE_MODEL)
+    assert caught.value.code == "gemini.dependency_missing"

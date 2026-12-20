@@ -31,6 +31,7 @@ from nmg_game_dev.texture.style import project_style
 
 GEMINI_IMAGE_MODEL: Final = "gemini-nano-banana-3"
 GEMINI_API_VERSION: Final = "v1beta"
+DEFAULT_TIMEOUT_MS: Final = 120_000
 MAX_ART_COUNT: Final = 8
 _TRANSPARENT_ICON_FRAMING: Final = (
     "single game item icon, one object centered, whole object visible with empty margin around it, "
@@ -76,11 +77,18 @@ def _extract_image_bytes(response: Any) -> bytes:
 
 
 class GoogleGenAIImageGenerator:
-    """Default ``google-genai`` SDK caller on ``v1beta`` with zero auto-retry."""
+    """Default ``google-genai`` SDK caller on ``v1beta`` with timeout and zero auto-retry."""
 
-    def __init__(self, key: str, *, api_version: str = GEMINI_API_VERSION) -> None:
+    def __init__(
+        self,
+        key: str,
+        *,
+        api_version: str = GEMINI_API_VERSION,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> None:
         self._key = key
         self._api_version = api_version
+        self._timeout_ms = timeout_ms
 
     def generate_image(
         self,
@@ -100,10 +108,19 @@ class GoogleGenAIImageGenerator:
                 "Install it with `uv sync --extra gemini` or `uv pip install google-genai`.",
             ) from exc
 
-        client = genai.Client(
-            api_key=self._key,
-            http_options={"api_version": self._api_version},
+        http_kwargs: dict[str, Any] = {
+            "api_version": self._api_version,
+            "timeout": self._timeout_ms,
+        }
+        retry_cls = getattr(types, "HttpRetryOptions", None)
+        http_kwargs["retry_options"] = (
+            retry_cls(attempts=1) if retry_cls is not None else {"attempts": 1}
         )
+        http_options_cls = getattr(types, "HttpOptions", None)
+        http_options = (
+            http_options_cls(**http_kwargs) if http_options_cls is not None else http_kwargs
+        )
+        client = genai.Client(api_key=self._key, http_options=http_options)
         config_kwargs: dict[str, Any] = {"response_modalities": ["IMAGE"]}
         image_config_cls = getattr(types, "ImageConfig", None)
         if aspect_ratio is not None and image_config_cls is not None:
