@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-20
+
+### Features
+
+- Variant scenes can now be preloaded in batches with progress and completion signals, kept in memory until explicitly released, and opted into deferred background loading that shares a single request across duplicate nodes and preloads. Headless runs automatically fall back to synchronous loading with the same signals and behavior, and default and editor previews remain unchanged. (#330)
+
 ## [0.46.0] - 2026-12-20
 
 ### Features
