@@ -42,6 +42,15 @@ def test_block_keeps_the_asset_contract_link_with_the_routing() -> None:
     assert "](docs/nmg-game-dev/design-contract.md)" in text
 
 
+def test_block_documents_provider_routing_and_overrides() -> None:
+    """AC7 (#340): the marked block points at nmg-providers.json and get_provider_config."""
+    text = block_text()
+    assert text.startswith(f"{BEGIN}\n") and text.endswith(f"\n{END}")
+    assert "nmg-providers.json" in text
+    assert "get_provider_config" in text
+    assert "per-request provider substitutions" in text
+
+
 def test_claude_md_created_with_block_links_both_design_paths(tmp_path: Path) -> None:
     target = tmp_path / "CLAUDE.md"
     upsert_block("agent_instructions:CLAUDE.md", target, create=True)

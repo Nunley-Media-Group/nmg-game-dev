@@ -41,6 +41,7 @@ STEP_ORDER = [
     "asset_contract",
     "design_contract",
     "design_dir",
+    "providers_config",
     "agent_instructions:AGENTS.md",
     "agent_instructions:CLAUDE.md",
     "godot_project",
@@ -163,6 +164,7 @@ def test_fresh_install_installs_framework_files(
     ignore = (consumer / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert ignore.count(".env") == 1
     assert ignore.count(".env.local") == 1
+    assert ignore.count("nmg-providers.local.json") == 1
     assert ignore.count("game/.godot/") == 1
     assert ignore.count(".nmg/") == 1
     assert not (consumer / ".env").exists(), "onboarding must never create the project .env"

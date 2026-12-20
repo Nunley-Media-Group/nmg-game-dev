@@ -20,6 +20,7 @@ from nmg_game_dev.finalize import (
     FinalizeService,
     finalize_asset,
     get_finalize_job,
+    get_provider_config,
     import_audio,
     refresh_audio_table,
     run_finalize_step,
@@ -488,5 +489,49 @@ def test_tools_json_lists_refresh_audio_table_with_an_optional_project() -> None
     }
 
     schema = tools["refresh_audio_table"]["inputSchema"]
+    assert "project" in schema["properties"]
+    assert schema["required"] == []
+
+
+def test_get_provider_config_returns_defaults_and_merged_overrides(tmp_path: Path) -> None:
+    """#340 AC1: get_provider_config merges nmg-providers.json and nmg-providers.local.json."""
+    assert get_provider_config(str(tmp_path))["defaults"]["textures"] == "local-mflux"
+    (tmp_path / "nmg-providers.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "defaults": {"textures": "nano-banana", "music": "lyria"},
+                "options": {"lyria": {"surface": "gemini"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "nmg-providers.local.json").write_text(
+        json.dumps(
+            {"defaults": {"music": "elevenlabs"}, "options": {"lyria": {"surface": "flow"}}}
+        ),
+        encoding="utf-8",
+    )
+    merged = get_provider_config(str(tmp_path))
+    assert merged["defaults"]["textures"] == "nano-banana"
+    assert merged["defaults"]["music"] == "elevenlabs"
+    assert merged["options"]["lyria"]["surface"] == "flow"
+    assert merged["sources"] == ["nmg-providers.json", "nmg-providers.local.json"]
+
+
+def test_get_provider_config_returns_structured_error_on_invalid_file(tmp_path: Path) -> None:
+    """#340 AC3: invalid nmg-providers.json returns an error object."""
+    (tmp_path / "nmg-providers.json").write_text("{bad json", encoding="utf-8")
+    result = get_provider_config(str(tmp_path))
+    assert result["error"]["code"] == "providers.config_invalid"
+    assert result["error"]["stage"] == "providers"
+    assert result["error"]["remediation"]
+
+
+def test_tools_json_lists_get_provider_config_with_optional_project() -> None:
+    tools = {
+        tool["name"]: tool for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8"))["tools"]
+    }
+    schema = tools["get_provider_config"]["inputSchema"]
     assert "project" in schema["properties"]
     assert schema["required"] == []
