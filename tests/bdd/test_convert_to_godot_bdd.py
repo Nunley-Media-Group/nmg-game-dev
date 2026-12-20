@@ -665,3 +665,101 @@ def _passes_with_override_and_matches_finalize(state: dict[str, Any]) -> None:
     assert result == {"tris": 38_216, "limit": 40_000}
     assert state["captured"][-1].budgets_path == budgets_file
     assert state["captured"][-1].budgets_path == direct.budgets_path
+
+
+# --- Material variants during convert (#317 AC1-AC4) -------------------------------------------
+
+
+@scenario(FEATURE, "Convert applies material variants declared beside the blend")
+def test_317_convert_applies_material_variants_declared_beside_blend() -> None:
+    """#317 AC1-AC4: convert resolves beside-.blend declaration and writes variant .tres files."""
+
+
+@given("a character asset with a Hero.material-variants.json declaration beside its blend")
+def _hero_with_material_variants(state: dict[str, Any]) -> None:
+    from nmg_game_dev.convert.plan import AssetItem
+
+    project: Path = state["tmp"] / "VariantGame"
+    (project / "game").mkdir(parents=True, exist_ok=True)
+    (project / "game" / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    folder = project / "SourceArt" / "Characters"
+    folder.mkdir(parents=True, exist_ok=True)
+    blend = folder / "Hero.blend"
+    blend.write_bytes(b"blend")
+    declaration = folder / "Hero.material-variants.json"
+    declaration.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "material_variants": [
+                    {"name": "Red", "material": "M_Hero_Body", "base_color": "Red.png"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (folder / "Red.png").write_bytes(b"png")
+    state["project"] = project
+    state["declaration"] = declaration
+    state["item"] = AssetItem("Characters", "Hero", "character", blend)
+
+
+@when("convert finalizes the character using fake pipeline steps and Godot client")
+def _convert_hero_with_variants(state: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from nmg_game_dev.pipeline import FinalizeClients, FinalizeRequest, finalize
+    from nmg_game_dev.pipeline.steps import STEP_ORDER
+    from tests.finalize_fakes import FinalizeGodot
+    from tests.unit.convert.test_convert_material_variants_regression import (
+        _VariantExportRunner,
+    )
+
+    captured: list[FinalizeRequest] = []
+
+    def run_fake_finalize(request: FinalizeRequest) -> object:
+        captured.append(request)
+        return finalize(
+            request,
+            steps=STEP_ORDER,
+            force=False,
+            cache_dir=state["tmp"] / "cache",
+            job_dir=state["tmp"] / "jobs" / "convert-hero",
+            runner=_VariantExportRunner(request),
+            clients=FinalizeClients(godot=FinalizeGodot(state["project"] / "game")),
+        )
+
+    monkeypatch.setattr("nmg_game_dev.pipeline.finalize", run_fake_finalize)
+    state["captured"] = captured
+    convert_runner.default_finalize(
+        state["item"], state["project"] / "game" / "assets", project_dir=state["project"]
+    )
+
+
+@then("the request carries the absolute declaration path matching finalize build_request")
+def _request_carries_declaration(state: dict[str, Any]) -> None:
+    from nmg_game_dev.finalize.service import build_request
+
+    item = state["item"]
+    project: Path = state["project"]
+    direct = build_request(
+        collection=item.name,
+        category=item.category,
+        asset_class=item.asset_class,
+        export_root=project / "game" / "assets",
+        blend=item.source,
+        root=project,
+    )
+    actual = state["captured"][-1].material_variants_path
+    assert actual == state["declaration"].resolve()
+    assert actual.is_absolute()
+    assert actual == direct.material_variants_path
+
+
+@then("M_Hero_Body_Red.tres is written in both Desktop and Mobile asset folders")
+def _variant_tres_written(state: dict[str, Any]) -> None:
+    assets: Path = state["project"] / "game" / "assets" / "Characters" / "Hero"
+    for variant in ("Desktop", "Mobile"):
+        tres = assets / variant / "M_Hero_Body_Red.tres"
+        assert tres.is_file(), tres
+        text = tres.read_text(encoding="utf-8")
+        assert text.startswith('[gd_resource type="StandardMaterial3D"')
+        assert 'resource_name = "M_Hero_Body_Red"' in text

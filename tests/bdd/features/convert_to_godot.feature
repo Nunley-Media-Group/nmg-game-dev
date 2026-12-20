@@ -80,3 +80,10 @@ Feature: /convert-to-godot moves an Unreal consumer project to Godot
     When convert builds and runs the finalize request from another working directory
     Then the request has no budgets file and fails variants.budget_unreachable against the 10000-triangle default
     And after adding hero_prop tris 40000 to the project nmg-budgets.json convert passes with the same budgets path as finalize
+
+  @317
+  Scenario: Convert applies material variants declared beside the blend
+    Given a character asset with a Hero.material-variants.json declaration beside its blend
+    When convert finalizes the character using fake pipeline steps and Godot client
+    Then the request carries the absolute declaration path matching finalize build_request
+    And M_Hero_Body_Red.tres is written in both Desktop and Mobile asset folders
