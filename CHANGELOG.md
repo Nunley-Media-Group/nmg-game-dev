@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-20
+
+### Features
+
+- The variant scene loader now notifies scripts when a platform variant finishes loading and provides a way to retrieve the current loaded instance without relying on child node order. (#316)
+
 ## [0.41.1] - 2026-12-11
 
 ### Fixed
