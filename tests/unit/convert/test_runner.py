@@ -510,6 +510,79 @@ def test_default_finalize_builds_a_valid_request(
     )
     assert request.blend is not None and Path(request.blend) == blend
     assert Path(request.export_root) == tmp_path / "game" / "assets"
+    assert request.budgets_path is None
+    assert request.material_variants_path is None
+
+
+def test_default_finalize_resolves_project_budgets_and_material_variants_from_project_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from nmg_game_dev.finalize.service import build_request
+
+    project = tmp_path / "consumer"
+    other = tmp_path / "other"
+    other.mkdir()
+    (project / "SourceArt").mkdir(parents=True)
+    budgets = project / "nmg-budgets.json"
+    budgets.write_text('{"hero_prop": {"tris": 40000}}', encoding="utf-8")
+    blend = project / "SourceArt" / "Statue.blend"
+    blend.write_bytes(b"blend")
+    declaration = project / "SourceArt" / "Statue.material-variants.json"
+    declaration.write_text('{"material_variants": []}', encoding="utf-8")
+
+    # Point cwd and CLAUDE_PROJECT_DIR somewhere else to prove resolution uses the project root.
+    monkeypatch.chdir(other)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(other))
+    monkeypatch.delenv("PROJECT_DIR", raising=False)
+
+    seen: list[object] = []
+    monkeypatch.setattr("nmg_game_dev.pipeline.finalize", seen.append)
+    item = AssetItem("Props", "Statue", "hero_prop", blend)
+    convert_runner.default_finalize(item, project / "game" / "assets")
+    (converted_request,) = seen
+    assert isinstance(converted_request, FinalizeRequest)
+
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    shared = build_request(
+        collection="Statue",
+        category="Props",
+        asset_class="hero_prop",
+        export_root=project / "game" / "assets",
+        blend=blend,
+    )
+    assert converted_request.budgets_path == budgets
+    assert converted_request.material_variants_path == declaration.resolve()
+    assert converted_request == shared
+
+
+def test_default_finalize_passes_project_root_even_when_export_root_is_symlinked(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = tmp_path / "consumer"
+    real_assets = tmp_path / "shared_assets"
+    real_assets.mkdir(parents=True)
+    (project / "game").mkdir(parents=True)
+    (project / "game" / "assets").symlink_to(real_assets)
+    (project / "SourceArt").mkdir(parents=True)
+    budgets = project / "nmg-budgets.json"
+    budgets.write_text('{"standard_prop": {"tris": 5000}}', encoding="utf-8")
+    blend = project / "SourceArt" / "Crate.blend"
+    blend.write_bytes(b"blend")
+
+    seen: list[object] = []
+    monkeypatch.setattr("nmg_game_dev.pipeline.finalize", seen.append)
+    item = AssetItem("Props", "Crate", "standard_prop", blend)
+    convert_runner._convert_item(
+        project, item, convert_runner.default_finalize, lambda _r, _i: None
+    )
+    (request,) = seen
+    assert isinstance(request, FinalizeRequest)
+    assert request.budgets_path == budgets
+
+
+def test_convert_runner_does_not_construct_finalize_request_directly() -> None:
+    source = Path(convert_runner.__file__).read_text(encoding="utf-8")
+    assert "FinalizeRequest" not in source
 
 
 @pytest.mark.parametrize(

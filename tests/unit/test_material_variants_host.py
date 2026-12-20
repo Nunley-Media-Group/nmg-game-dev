@@ -213,8 +213,8 @@ def _keys(request: FinalizeRequest) -> dict[str, str]:
     return {step: settings_hash(step, request, "budgets") for step in _WHOLE_STEPS}
 
 
-def test_step_version_is_five() -> None:
-    assert _STEP_VERSION == "5"
+def test_step_version_is_six() -> None:
+    assert _STEP_VERSION == "6"
 
 
 def test_a_declaration_change_moves_only_the_validate_and_export_keys(tmp_path: Path) -> None:
