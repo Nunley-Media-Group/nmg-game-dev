@@ -212,3 +212,42 @@ def test_multiple_candidates_with_collection_remain_ambiguous(tmp_path: Path) ->
     assert hero.problem.code == "convert.source_ambiguous"
     assert "SourceArt/Characters/HERO.blend" in hero.problem.message
     assert "SourceArt/Characters/hero_rigged.blend" in hero.problem.message
+
+
+def test_audio_plan_resolves_loop_from_audio_json_then_name_then_folder_default(
+    tmp_path: Path,
+) -> None:
+    """#312 AC4: audio.json overrides name/folder defaults; *loop suffix overrides SFX default."""
+    from nmg_game_dev.audio import settings as sound_settings
+
+    root = make_unreal_consumer(tmp_path / "Game", commit=False)
+    sfx_dir = root / "SourceArt" / "Audio" / "SFX"
+    (sfx_dir / "EngineLoop.wav").write_bytes(b"RIFFengine")
+    (sfx_dir / "Loophole.wav").write_bytes(b"RIFFhole")
+    (sfx_dir / "OverriddenLoop.wav").write_bytes(b"RIFFover")
+    music_dir = root / "SourceArt" / "Audio" / "Music"
+    (music_dir / "Fanfare.wav").write_bytes(b"RIFFfanfare")
+    sound_settings.save(
+        root,
+        "OverriddenLoop",
+        "sfx",
+        False,
+        sound_settings.FinishSettings(loudness_lufs=-16.0),
+    )
+    sound_settings.save(
+        root,
+        "Fanfare",
+        "music",
+        False,
+        sound_settings.FinishSettings(loudness_lufs=-18.0),
+    )
+
+    audio = {item.name: item.loop for item in discover(root).audio}
+    assert audio == {
+        "Click": False,
+        "EngineLoop": True,
+        "Loophole": False,
+        "OverriddenLoop": False,
+        "Fanfare": False,
+        "Theme": True,
+    }

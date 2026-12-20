@@ -181,3 +181,41 @@ def test_describe_returns_the_resolved_values() -> None:
         "loudness_lufs": -16.0,
         "loop_crossfade_ms": 500,
     }
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("EngineLoop", True),
+        ("FireLoop", True),
+        ("crowd_loop", True),
+        ("crowd-loop", True),
+        ("SIRENLOOP", True),
+        ("Loop", True),
+        ("Loophole", False),
+        ("LoopStart", False),
+        ("Click", False),
+        ("", False),
+    ],
+)
+def test_is_loop_name_matches_case_insensitive_suffix_only(name: str, expected: bool) -> None:
+    assert settings.is_loop_name(name) is expected
+
+
+def test_resolve_loop_precedence(tmp_path: Path) -> None:
+    # No stored entry: name suffix sets True; explicit overrides both ways.
+    assert settings.resolve_loop(tmp_path, "EngineLoop", "sfx", None) is True
+    assert settings.resolve_loop(tmp_path, "EngineLoop", "sfx", False) is False
+    assert settings.resolve_loop(tmp_path, "Click", "sfx", None) is False
+    assert settings.resolve_loop(tmp_path, "Click", "sfx", True) is True
+    # Folder/caller default applies when no explicit value, stored entry, or loop suffix exists.
+    assert settings.resolve_loop(tmp_path, "Theme", "music", None, default=True) is True
+    assert settings.resolve_loop(tmp_path, "Theme", "music", None, default=False) is False
+    assert settings.resolve_loop(tmp_path, "Theme", "music", None) is False
+
+    # Stored entry (matching kind) beats both the name suffix and default; explicit still wins.
+    settings.save(tmp_path, "EngineLoop", "sfx", False, FinishSettings(loudness_lufs=-16.0))
+    assert settings.resolve_loop(tmp_path, "EngineLoop", "sfx", None) is False
+    assert settings.resolve_loop(tmp_path, "EngineLoop", "sfx", True) is True
+    # Different kind ignores stored entry and falls back to suffix/default.
+    assert settings.resolve_loop(tmp_path, "EngineLoop", "music", None) is True
