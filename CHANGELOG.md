@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-20
+
+### Features
+
+- Finalized mesh and terrain layer textures now import VRAM-compressed with mipmaps and explicit normal map flags, terrain splat and height data textures stay lossless, onboarding and the web preset enable the required texture compression formats, and a new texture import refresh command and tool update existing projects without running Blender. (#329)
+
 ## [0.57.0] - 2026-12-20
 
 ### Features
