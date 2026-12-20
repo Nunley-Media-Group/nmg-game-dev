@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-20
+
+### Internal
+
+- Added regression unit and BDD tests proving project conversion resolves beside-the-blend material-variants declarations consistently with finalize and writes valid Desktop and Mobile StandardMaterial3D .tres files. (#317)
+
 ## [0.61.0] - 2026-12-20
 
 ### Features
