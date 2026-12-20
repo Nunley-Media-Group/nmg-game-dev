@@ -122,6 +122,10 @@ class FakeRunner:
             path.mkdir(parents=True, exist_ok=True)
             (path / "weights.safetensors").write_bytes(b"weights")
             return CommandResult(returncode=0)
+        if len(args) == 2 and args[1] == "-encoders":
+            if self.fail == "ffmpeg-encoders":
+                return CommandResult(returncode=0, stdout=" A..... aac  AAC\n")
+            return CommandResult(returncode=0, stdout=" A..... libvorbis  Vorbis (codec vorbis)\n")
         return CommandResult(returncode=0)
 
     def argv_starting(self, *prefix: str) -> list[list[str]]:
