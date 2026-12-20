@@ -616,6 +616,8 @@ class FinalizeGodot(FakeGodotRunner):
         | None = None,
         collision_edits: Mapping[str, Callable[[list[dict[str, str]]], list[dict[str, str]]]]
         | None = None,
+        material_edits: Mapping[str, Callable[[list[dict[str, Any]]], list[dict[str, Any]]]]
+        | None = None,
         frame_counts: Mapping[str, int] | None = None,
         loop_modes: Mapping[str, int] | None = None,
         clip_bones: Sequence[str] = ("root",),
@@ -631,6 +633,7 @@ class FinalizeGodot(FakeGodotRunner):
         self.events = events
         self.mesh_edits = dict(mesh_edits or {})
         self.collision_edits = dict(collision_edits or {})
+        self.material_edits = dict(material_edits or {})
         self.frame_counts = dict(frame_counts or {})
         self.loop_modes = dict(loop_modes or {})
         self.clip_bones = list(clip_bones)
@@ -675,10 +678,28 @@ class FinalizeGodot(FakeGodotRunner):
             collision_rule_for,
             godot_node_name,
         )
+        from nmg_game_dev.godot.project import res_path
+        from nmg_game_dev.godot.textures import expected_glb_textures
 
         glb = self.file(str(params["glb"]))
         sidecar = json.loads((glb.parent / "nmg-asset.json").read_text(encoding="utf-8"))
-        meshes = [dict(mesh) for mesh in sidecar["meshes"]]
+        folder_res = res_path(self.project, glb.parent)
+        expected_tex = expected_glb_textures(glb)
+        default_materials = [
+            {
+                "surface": idx,
+                "name": mat_name,
+                "textures": {slot: f"{folder_res}/{fname}" for slot, fname in slots.items()},
+            }
+            for idx, (mat_name, slots) in enumerate(expected_tex.items())
+        ]
+        mat_edit = self.material_edits.get(glb.parent.name)
+        reported_materials = (
+            mat_edit([dict(m) for m in default_materials])
+            if mat_edit is not None
+            else default_materials
+        )
+        meshes = [{**dict(mesh), "materials": reported_materials} for mesh in sidecar["meshes"]]
         mesh_edit = self.mesh_edits.get(glb.parent.name)
         reported_meshes = mesh_edit(meshes) if mesh_edit is not None else meshes
         asset_class = sidecar.get("class")

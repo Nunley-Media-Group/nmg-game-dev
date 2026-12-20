@@ -7,7 +7,14 @@
       "bounds": {
         "min": [-0.5, -0.5, -0.5],
         "max": [0.5, 0.5, 0.5]
-      }
+      },
+      "materials": [
+        {
+          "surface": 0,
+          "name": "M_Crate",
+          "textures": {}
+        }
+      ]
     }
   ],
   "collision": []
