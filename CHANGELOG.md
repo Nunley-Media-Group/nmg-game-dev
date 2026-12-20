@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-20
+
+### Features
+
+- Projects can now pick their preferred service for textures, 2D art, music, sound effects, speech, and 3D models during setup, save personal choices locally, skip the large local texture model download when not needed, and swap in another option for a single request without changing project defaults. (#340)
+
 ## [0.44.0] - 2026-12-20
 
 ### Features

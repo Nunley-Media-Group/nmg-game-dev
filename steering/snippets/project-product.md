@@ -180,6 +180,14 @@ The user elected "everything in v1" — no deferral to a v2 milestone. Prioritie
 
 Track major product pivots here as they happen.
 
+### 2026-12-20 — Configurable per-role provider routing with zero-PAYG subscription quota providers
+Why: developers should be able to route each creative role (`textures`, `art_2d`, `music`, `sfx`,
+`speech`, `models_3d`) through committed `nmg-providers.json` (layered with git-ignored
+`nmg-providers.local.json`), including zero-PAYG subscription quota providers (Nano Banana, Lyria)
+alongside local `mflux` models and optional paid providers (Meshy, ElevenLabs), without requiring
+`GEMINI_API_KEY` or pay-as-you-go billing and without forcing the 60 GiB local `mflux` download when
+unused. Every available provider remains callable on demand via explicit per-request overrides.
+
 <!--
 ### 2026-04-22 — v1 includes everything; no v2 milestone seeded
 Why: user directive during /onboard-project. Scope is broad but the framework is
