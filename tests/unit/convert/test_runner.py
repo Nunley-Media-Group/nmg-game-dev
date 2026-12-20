@@ -719,6 +719,7 @@ def test_convert_scaffolds_audio_component_with_imported_sounds_and_themes(
         import_wav=fakes.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=fakes.preflight,
+        list_collections=fakes.list_collections,
         out=out,
     )
 
@@ -764,6 +765,7 @@ def test_convert_refreshes_existing_audio_table_and_is_byte_identical_on_rerun(
         import_wav=fakes.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=fakes.preflight,
+        list_collections=fakes.list_collections,
         out=out,
     )
 
@@ -792,6 +794,7 @@ def test_convert_without_audio_system_creates_no_audio_system_files(consumer: Pa
         import_wav=fakes.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=fakes.preflight,
+        list_collections=fakes.list_collections,
         out=io.StringIO(),
     )
 
@@ -824,6 +827,7 @@ def test_convert_reports_duplicate_sound_keeps_imported_audio_and_resumes_refres
         import_wav=fakes.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=fakes.preflight,
+        list_collections=fakes.list_collections,
         out=io.StringIO(),
     )
 
@@ -851,6 +855,7 @@ def test_convert_reports_duplicate_sound_keeps_imported_audio_and_resumes_refres
         import_wav=rerun.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=rerun.preflight,
+        list_collections=rerun.list_collections,
         out=io.StringIO(),
     )
 
@@ -879,6 +884,7 @@ def test_convert_duplicate_sound_without_existing_table_still_scaffolds_later_en
         import_wav=fakes.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=fakes.preflight,
+        list_collections=fakes.list_collections,
         out=io.StringIO(),
     )
 
@@ -900,3 +906,91 @@ def test_convert_duplicate_sound_without_existing_table_still_scaffolds_later_en
     report = (consumer / "godot-conversion-report.md").read_text(encoding="utf-8")
     assert "| `scaffold:system/Audio` | `audio.duplicate_sound` |" in report
     assert "Theme.ogg" in report and "Theme.wav" in report
+
+
+def test_convert_dry_run_and_real_run_fail_when_no_candidate_contains_collection(
+    consumer: Path,
+) -> None:
+    """#311 AC1/AC3/AC4: selects _rigged when present; fails up front when no candidate matches."""
+    rigged = consumer / "SourceArt" / "Characters" / "hero_rigged.blend"
+    rigged.write_bytes(b"blend")
+    git(consumer, "add", "-A")
+    git(consumer, "commit", "-q", "-m", "add rigged hero")
+
+    # First, no candidate contains Hero's collection: dry run PLAN fails; real run skips finalize.
+    empty = Collaborators(
+        collections_by_name={
+            "HERO.blend": {"Old"},
+            "hero_rigged.blend": {"Wrong"},
+            "crate.blend": {"Crate"},
+        }
+    )
+    dry_missing, printed_missing = convert(consumer, empty, dry_run=True)
+    assert dry_missing.exit_code == 0
+    assert any(
+        line.startswith("PLAN fail asset:Characters/Hero [convert.source_collection_missing]")
+        for line in printed_missing.splitlines()
+    )
+    real_missing, _ = convert(consumer, empty)
+    assert real_missing.exit_code == 1
+    assert [(f.item, f.code) for f in real_missing.failures] == [
+        ("asset:Characters/Hero", "convert.source_collection_missing")
+    ]
+    assert [n for _c, n, *_r in empty.finalized] == ["Crate"]
+
+    # Then, hero_rigged.blend has Hero: dry run selects _rigged; resume finalizes from _rigged.
+    fakes = Collaborators(
+        collections_by_name={
+            "HERO.blend": {"Old"},
+            "hero_rigged.blend": {"Hero"},
+            "crate.blend": {"Crate"},
+        }
+    )
+    dry, printed = convert(consumer, fakes, dry_run=True)
+    assert dry.exit_code == 0
+    assert "PLAN convert asset:Characters/Hero" in printed.splitlines()
+    hero_item = next(item for item in dry.plan.assets if item.name == "Hero")
+    assert hero_item.source == rigged
+
+    real, _ = convert(consumer, fakes)
+    assert real.exit_code == 0
+    assert next(s for _c, n, _k, s, _e in fakes.finalized if n == "Hero") == rigged
+
+
+def test_default_list_collections_parses_output_and_handles_failures(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import subprocess
+
+    blend = tmp_path / "Hero.blend"
+    blend.write_bytes(b"blend")
+    monkeypatch.setattr(
+        "nmg_game_dev.pipeline.blender_proc.resolve_blender", lambda: tmp_path / "b"
+    )
+
+    def ok(*_args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert kwargs.get("timeout") == 60.0
+        return subprocess.CompletedProcess(
+            ["b"], 0, stdout='noise\nNMG_COLLECTIONS ["Hero", "Rig"]\n', stderr=""
+        )
+
+    monkeypatch.setattr(subprocess, "run", ok)
+    assert convert_runner.default_list_collections(blend) == frozenset({"Hero", "Rig"})
+
+    def bad_exit(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["b"], 1, stdout="", stderr="boom")
+
+    monkeypatch.setattr(subprocess, "run", bad_exit)
+    assert convert_runner.default_list_collections(blend) == frozenset()
+
+    def timeout(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(["b"], 60.0)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    assert convert_runner.default_list_collections(blend) == frozenset()
+
+    def bad_json(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(["b"], 0, stdout="NMG_COLLECTIONS {oops\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", bad_json)
+    assert convert_runner.default_list_collections(blend) == frozenset()

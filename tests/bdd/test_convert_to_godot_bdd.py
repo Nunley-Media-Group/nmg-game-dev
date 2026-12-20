@@ -452,6 +452,7 @@ def _run_conversion(state: dict[str, Any]) -> None:
         import_wav=fakes.import_wav,
         scaffold=convert_runner.default_scaffold,
         preflight=fakes.preflight,
+        list_collections=fakes.list_collections,
         out=out,
     )
     state["printed"] = out.getvalue()
