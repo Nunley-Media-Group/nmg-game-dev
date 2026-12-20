@@ -132,6 +132,17 @@ if rest[:2] == ["-s", "res://addons/nmg_game_dev/tests/shot_leak_check.gd"]:
         print("ERROR: 1 resources still in use at exit.")
         sys.exit(0)
     sys.exit(0)
+if rest[:2] == ["-s", "res://addons/nmg_game_dev/tests/timeout_hang_check.gd"]:
+    if mode == "timeout_hang_fail":
+        sys.exit(0)
+    print("ERROR: NmgLaunch: the run passed its --nmg-timeout limit of 0.3 s and was stopped")
+    sys.exit(124)
+if rest[:2] == ["-s", "res://addons/nmg_game_dev/tests/timeout_block_check.gd"]:
+    if mode == "timeout_block_fail":
+        print("UNEXPECTED: main thread unblocked")
+        sys.exit(0)
+    print("ERROR: NmgLaunch: the run passed its --nmg-timeout limit of 0.3 s and was stopped")
+    sys.exit(137)
 if rest[:1] == ["--check-only"]:
     if mode == "check_error" and rest[2].endswith("probe_audio.gd"):
         print("SCRIPT ERROR: Parse Error: Unexpected identifier")
@@ -412,16 +423,18 @@ def test_steps_run_import_then_addon_tests_then_probe(gate: Gate) -> None:
     assert commands[0] == ["--import"]
     assert commands[1] == ["-s", "res://addons/nmg_game_dev/tests/run_tests.gd"]
     assert commands[2] == ["-s", "res://addons/nmg_game_dev/tests/shot_leak_check.gd"]
-    assert commands[3][:3] == ["-s", "res://.godot/nmg_probes/probe_asset.gd", "--"]
-    assert calls[3]["params"] == {"glb": "res://Crate.glb"}
-    assert calls[3]["probe_exists"] is True
+    assert commands[3] == ["-s", "res://addons/nmg_game_dev/tests/timeout_hang_check.gd"]
+    assert commands[4] == ["-s", "res://addons/nmg_game_dev/tests/timeout_block_check.gd"]
+    assert commands[5][:3] == ["-s", "res://.godot/nmg_probes/probe_asset.gd", "--"]
+    assert calls[5]["params"] == {"glb": "res://Crate.glb"}
+    assert calls[5]["probe_exists"] is True
     # Every probe script parses, then the anims, terrain, and audio probes smoke-run.
     probes = sorted(path.name for path in (REPO_ROOT / "src/nmg_game_dev/godot/gd").glob("*.gd"))
     checked = [command for command in commands if command[:1] == ["--check-only"]]
     assert checked == [["--check-only", "-s", f"res://.godot/nmg_probes/{name}"] for name in probes]
     smoke = [
         (call["argv"][call["argv"].index("-s") + 1].rsplit("/", 1)[-1], call["params"])
-        for call in calls[4 + len(probes) : -1]
+        for call in calls[6 + len(probes) : -1]
     ]
     assert commands[-1] == [
         "--verbose",
@@ -476,6 +489,22 @@ def test_shot_leak_warning_exits_5(gate: Gate, mode: str) -> None:
     assert result.returncode == 5
     assert "shot leak check failed" in result.stderr
     assert len(gate.godot_calls()) == 3
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_msg", "expected_calls"),
+    [
+        ("timeout_hang_fail", "timeout hang check failed", 4),
+        ("timeout_block_fail", "timeout block check failed", 5),
+    ],
+)
+def test_timeout_checks_exit_5_on_failure(
+    gate: Gate, mode: str, expected_msg: str, expected_calls: int
+) -> None:
+    result = gate.run(FAKE_GODOT_MODE=mode, **gate.with_path_godot())
+    assert result.returncode == 5
+    assert expected_msg in result.stderr
+    assert len(gate.godot_calls()) == expected_calls
 
 
 def test_a_missing_build_test_exits_5_and_names_it(gate: Gate) -> None:
