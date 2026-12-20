@@ -342,6 +342,7 @@ def _then_result_json(state: dict[str, Any]) -> None:
     for result in (json.loads(state["out"]), state["tool"]):
         assert result["path"].endswith("build/shots/forest.png")
         assert (result["width"], result["height"]) == (1280, 720)
+        assert result["exit_warnings"] == []
 
 
 # SCN006: a failed screenshot is reported --------------------------------------------------------
