@@ -282,6 +282,9 @@ def test_missing_blender_exits_two_with_remediation(
     empty_app = tmp_path / "Empty.app"
     empty_app.mkdir()
     monkeypatch.setenv("BLENDER_APP", str(empty_app))
+    monkeypatch.delenv("PROJECT_DIR", raising=False)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "project"))
+    monkeypatch.setattr("shutil.which", lambda _name: None)
     missing_default = tmp_path / "Missing.app"
     monkeypatch.setattr(blender_module, "DEFAULT_BLENDER_APP", missing_default)
     report = tmp_path / "r.json"
@@ -304,7 +307,10 @@ def test_missing_blender_exits_two_with_remediation(
     assert code == 2
     assert "contract.blender_not_found" in err
     assert "BLENDER_BIN" in err
+    assert "BLENDER_APP" in err
+    assert ".claude/settings.local.json" in err
     assert str(missing_default / "Contents" / "MacOS" / "Blender") in err
+    assert "blender on PATH" in err
     assert not report.exists()
 
 
@@ -505,6 +511,9 @@ def test_resolve_blender_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     not_executable = tmp_path / "plain.txt"
     not_executable.write_text("not a program", encoding="utf-8")
     monkeypatch.setattr(blender_module, "DEFAULT_BLENDER_APP", default_bundle)
+    monkeypatch.delenv("PROJECT_DIR", raising=False)
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "empty-project"))
+    monkeypatch.setattr("shutil.which", lambda _name: None)
 
     monkeypatch.setenv("BLENDER_BIN", str(bin_override))
     monkeypatch.setenv("BLENDER_APP", str(app_bundle))
