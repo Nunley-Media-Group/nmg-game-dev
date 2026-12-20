@@ -181,33 +181,17 @@ def _scaffold_outcomes(report: Any) -> list[ScaffoldOutcome]:
             line.asset_name,
             line.code if line.status == "error" else None,
             line.detail,
+            line.remediation,
         )
         for line in report.lines
     ]
 
 
 def default_scaffold(root: Path) -> list[ScaffoldOutcome]:
-    from nmg_game_dev.audio.errors import AudioError
     from nmg_game_dev.design.scaffold import ScaffoldReport, run_scaffold
 
     report = ScaffoldReport()
-    try:
-        run_scaffold(root, report, statuses={"scaffolded"}, include_planned_audio=True)
-    except AudioError as error:
-        outcomes = _scaffold_outcomes(report)
-        last = report.lines[-1] if report.lines else None
-        if last is not None and last.entry_type == "system":
-            outcomes.append(
-                ScaffoldOutcome(
-                    last.entry_type,
-                    last.asset_name,
-                    error.code,
-                    error.message,
-                    error.remediation,
-                )
-            )
-            return outcomes
-        raise
+    run_scaffold(root, report, statuses={"scaffolded"}, include_planned_audio=True)
     return _scaffold_outcomes(report)
 
 
@@ -292,7 +276,13 @@ def _run_scaffolds(
         for item in pending:
             _record(result, _failure(item.key, error), out)
         return
-    by_key = {f"scaffold:{o.entry_type}/{o.name}": o for o in outcomes}
+    by_key: dict[str, ScaffoldOutcome] = {}
+    for entry in outcomes:
+        key = f"scaffold:{entry.entry_type}/{entry.name}"
+        existing = by_key.get(key)
+        if existing is not None and existing.code is not None and entry.code is None:
+            continue
+        by_key[key] = entry
     for item in pending:
         outcome = by_key.get(item.key)
         if outcome is None:

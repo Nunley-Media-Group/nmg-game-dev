@@ -650,48 +650,21 @@ def test_default_scaffold_maps_report_lines(
         assert include_planned_audio is True
         report.lines.append(ScaffoldLine("created", "region", "Harbor", "game/levels/..."))
         report.lines.append(
-            ScaffoldLine("error", "mission", "Intro", "bad", code="design.unknown_reference")
+            ScaffoldLine(
+                "error",
+                "mission",
+                "Intro",
+                "bad",
+                code="design.unknown_reference",
+                remediation="Fix the terrain field.",
+            )
         )
 
     monkeypatch.setattr("nmg_game_dev.design.scaffold.run_scaffold", fake)
     assert convert_runner.default_scaffold(tmp_path) == [
         ScaffoldOutcome("region", "Harbor", None, "game/levels/..."),
-        ScaffoldOutcome("mission", "Intro", "design.unknown_reference", "bad"),
-    ]
-
-
-def test_default_scaffold_reports_audio_error_without_dropping_prior_lines(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from nmg_game_dev.audio.errors import AudioError
-
-    def fake(
-        root: Path,
-        report: ScaffoldReport,
-        *,
-        statuses: object,
-        include_planned_audio: bool = False,
-    ) -> None:
-        report.lines.append(ScaffoldLine("created", "region", "Harbor", "game/levels/..."))
-        report.lines.append(
-            ScaffoldLine("created", "system", "Audio", "game/systems/Audio/audio.gd")
-        )
-        raise AudioError(
-            "audio.duplicate_sound",
-            "Theme.ogg, Theme.wav",
-            "Keep one file per sound name (Theme.ogg or Theme.wav).",
-        )
-
-    monkeypatch.setattr("nmg_game_dev.design.scaffold.run_scaffold", fake)
-    assert convert_runner.default_scaffold(tmp_path) == [
-        ScaffoldOutcome("region", "Harbor", None, "game/levels/..."),
-        ScaffoldOutcome("system", "Audio", None, "game/systems/Audio/audio.gd"),
         ScaffoldOutcome(
-            "system",
-            "Audio",
-            "audio.duplicate_sound",
-            "Theme.ogg, Theme.wav",
-            "Keep one file per sound name (Theme.ogg or Theme.wav).",
+            "mission", "Intro", "design.unknown_reference", "bad", "Fix the terrain field."
         ),
     ]
 
@@ -885,3 +858,45 @@ def test_convert_reports_duplicate_sound_keeps_imported_audio_and_resumes_refres
     assert rerun.imported == []
     assert second.refreshed_tables == ["game/systems/Audio/audio_table.tres"]
     assert '"Theme": "res://assets/Audio/Theme.ogg"' in table.read_text(encoding="utf-8")
+
+
+def test_convert_duplicate_sound_without_existing_table_still_scaffolds_later_entries(
+    consumer: Path,
+) -> None:
+    """#313 AC6/FR5: no prior table + colliding sound fails Audio only; Inventory still converts."""
+    _add_audio_backlog_entry(consumer, "planned")
+    extra = consumer / "game" / "assets" / "Audio" / "Theme.wav"
+    extra.parent.mkdir(parents=True)
+    extra.write_bytes(b"dup")
+    git(consumer, "add", "-A")
+    git(consumer, "commit", "-q", "-m", "add colliding sound without table")
+
+    fakes = Collaborators()
+    result = run_convert(
+        consumer,
+        onboard=fakes.onboard,
+        finalize=fakes.finalize,
+        import_wav=fakes.import_wav,
+        scaffold=convert_runner.default_scaffold,
+        preflight=fakes.preflight,
+        out=io.StringIO(),
+    )
+
+    assert result.exit_code == 1
+    assert not result.deleted
+    assert [(f.item, f.code) for f in result.failures] == [
+        ("scaffold:system/Audio", "audio.duplicate_sound")
+    ]
+    assert "Theme.ogg" in result.failures[0].message
+    assert "Theme.wav" in result.failures[0].message
+    assert "Theme.ogg" in result.failures[0].remediation
+    assert "Theme.wav" in result.failures[0].remediation
+    assert "scaffold:system/Inventory" in result.converted
+    assert (consumer / "game" / "systems" / "Inventory" / "inventory.gd").is_file()
+    assert (consumer / "game" / "systems" / "Audio" / "audio.gd").is_file()
+    assert not (consumer / "game" / "systems" / "Audio" / "audio_table.tres").exists()
+    assert (consumer / "game" / "assets" / "Audio" / "Click.wav").is_file()
+    assert (consumer / "game" / "assets" / "Audio" / "Theme.ogg").is_file()
+    report = (consumer / "godot-conversion-report.md").read_text(encoding="utf-8")
+    assert "| `scaffold:system/Audio` | `audio.duplicate_sound` |" in report
+    assert "Theme.ogg" in report and "Theme.wav" in report

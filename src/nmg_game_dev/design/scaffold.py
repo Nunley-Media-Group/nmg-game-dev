@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final
 
+from nmg_game_dev.audio.errors import AudioError
 from nmg_game_dev.audio.tables import TABLE_NAME, render_table
 from nmg_game_dev.godot.project import PROJECT_FILE, godot_string
 from nmg_game_dev.pipeline.errors import PipelineError
@@ -68,6 +69,7 @@ class ScaffoldLine:
     asset_name: str
     detail: str
     code: str = SCAFFOLD_FAILED
+    remediation: str | None = None
 
     def text(self) -> str:
         """Return the report line the command prints."""
@@ -222,6 +224,9 @@ def _scaffold_audio_table(root: Path, game: Path, entry: Entry, report: Scaffold
     table = game / audio_table_path(entry)
     try:
         created = False if table.exists() else _write_new(table, render_table(root))
+    except AudioError as error:
+        _record_failure(report, entry, error.message, error.code, error.remediation)
+        return
     except OSError as error:
         _record_failure(report, entry, f"{shown}: {error}")
         return
@@ -408,7 +413,13 @@ def _terrains(entries: list[Entry]) -> dict[str, Terrain]:
 
 
 def _record_failure(
-    report: ScaffoldReport, entry: Entry, detail: str, code: str = SCAFFOLD_FAILED
+    report: ScaffoldReport,
+    entry: Entry,
+    detail: str,
+    code: str = SCAFFOLD_FAILED,
+    remediation: str | None = None,
 ) -> None:
     report.failed = True
-    report.lines.append(ScaffoldLine("error", entry.type, entry.asset_name, detail, code))
+    report.lines.append(
+        ScaffoldLine("error", entry.type, entry.asset_name, detail, code, remediation)
+    )

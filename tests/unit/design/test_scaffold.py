@@ -685,3 +685,31 @@ def test_existing_audio_table_skips_render_even_when_sounds_collide(tmp_path: Pa
         f"created system Audio: {AUDIO_SCRIPT}",
         f"unchanged system Audio: {AUDIO_TABLE}",
     ]
+
+
+def test_duplicate_sound_records_audio_error_and_continues_scaffolding(tmp_path: Path) -> None:
+    """#313 AC6/FR5: AudioError from render_table is recorded and later entries still scaffold."""
+    _project(
+        tmp_path,
+        {
+            "systems/audio.md": "---\ntype: system\nname: Audio\n---\n",
+            "systems/inventory.md": SYSTEM,
+        },
+    )
+    audio_dir = tmp_path / "game" / "assets" / "Audio"
+    audio_dir.mkdir(parents=True)
+    (audio_dir / "Theme.wav").write_bytes(b"wav")
+    (audio_dir / "Theme.ogg").write_bytes(b"ogg")
+
+    report = _run(tmp_path)
+
+    assert report.failed is True
+    assert not (tmp_path / AUDIO_TABLE).exists()
+    assert (tmp_path / AUDIO_SCRIPT).is_file()
+    assert (tmp_path / SYSTEM_FILE).is_file()
+    [error] = [line for line in report.lines if line.status == "error"]
+    assert error.code == "audio.duplicate_sound"
+    assert error.asset_name == "Audio"
+    assert "Theme.ogg" in error.detail and "Theme.wav" in error.detail
+    assert error.remediation is not None
+    assert "Theme.ogg" in error.remediation and "Theme.wav" in error.remediation
