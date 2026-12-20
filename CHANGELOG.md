@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-20
+
+### Features
+
+- Design scaffolding now creates the audio system component and its sound name table for a system named Audio even when no template field is set, and project conversion now scaffolds planned or existing Audio systems and refreshes every audio name table after importing sounds. (#313)
+
 ## [0.49.0] - 2026-12-20
 
 ### Features
