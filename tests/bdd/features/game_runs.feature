@@ -61,3 +61,11 @@ Feature: Launch options, smoke runs, and screenshots for Godot games
     Given a consumer game/project.godot with only the NmgAssets autoload
     When onboarding runs
     Then [autoload] holds NmgLaunch="*res://addons/nmg_game_dev/nmg_launch.gd" and the key is reported as refreshed
+
+  @SCN009
+  Scenario: Named event screenshots capture multiple moments and report missing shots
+    Given a consumer Godot project whose game writes rider_thrown and impact_word event PNGs
+    When the shot CLI runs with repeatable "--on" flags for "rider_thrown" and "impact_word"
+    Then Godot received "--nmg-shot-on=rider_thrown,impact_word" and the result JSON lists both shots
+    And an unrequested event shot fails with "shot.not_requested" naming the missing shot
+    And an invalid event shot name fails before launch with "shot.invalid_on"

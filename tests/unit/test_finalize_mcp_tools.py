@@ -461,6 +461,33 @@ def test_game_screenshot_reports_exit_warnings_without_failing(tmp_path: Path) -
     assert response["exit_warnings"] == ["WARNING: 1 ObjectDB instances were leaked at exit."]
 
 
+def test_game_screenshot_with_on_names_passes_nmg_shot_on(tmp_path: Path) -> None:
+    root = _consumer(tmp_path)
+    godot = _shot_godot(320, 200)
+    response = game_screenshot(
+        "build/shots/ride.png",
+        after=20,
+        options=["--at=Track"],
+        on=["rider_thrown"],
+        project_root=root,
+        godot=godot,
+    )
+    assert "--nmg-shot-on=rider_thrown" in godot.calls[0]
+    assert response["width"] == 320
+    assert response["height"] == 200
+    assert response["exit_warnings"] == []
+
+
+def test_game_screenshot_invalid_on_returns_shot_invalid_on(tmp_path: Path) -> None:
+    response = game_screenshot(
+        "ride.png",
+        on=["bad name"],
+        project_root=_consumer(tmp_path),
+        godot=FakeGodotRunner(),
+    )
+    assert response["error"]["code"] == "shot.invalid_on"
+
+
 # --- import_audio finishing settings (#252 FR2, T004) -------------------------------
 
 

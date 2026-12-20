@@ -454,3 +454,86 @@ def test_scn007_test_runs_use_their_own_save_folder() -> None:
 @scenario(FEATURE, "Onboarding registers the NmgLaunch autoload")
 def test_scn008_onboarding_registers_the_nmg_launch_autoload() -> None:
     pass
+
+
+# SCN009: named event screenshots (#320) ---------------------------------------------------------
+
+
+@given("a consumer Godot project whose game writes rider_thrown and impact_word event PNGs")
+def _given_event_shot_project(state: dict[str, Any]) -> None:
+    state["project"] = _project(state["tmp"])
+
+    def run(args: list[str], project: Path) -> CommandResult:
+        shot_opt = next(arg for arg in args if arg.startswith("--nmg-shot="))
+        base = Path(shot_opt.removeprefix("--nmg-shot="))
+        for name in ("rider_thrown", "impact_word"):
+            base.with_name(f"{base.stem}-{name}{base.suffix}").write_bytes(PNG_1280x720)
+        return CommandResult(0)
+
+    state["runner"] = FakeGodotRunner({"--": run})
+
+
+@when('the shot CLI runs with repeatable "--on" flags for "rider_thrown" and "impact_word"')
+def _when_event_shot_cli(state: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    target = state["tmp"] / "build" / "shots" / "ride.png"
+    _run_cli(
+        state,
+        [
+            "shot",
+            str(target),
+            "--on",
+            "rider_thrown",
+            "--on",
+            "impact_word",
+            "--after",
+            "20",
+            "--project",
+            str(state["project"]),
+        ],
+        capsys,
+    )
+
+
+@then(
+    'Godot received "--nmg-shot-on=rider_thrown,impact_word" and the result JSON lists both shots'
+)
+def _then_event_shots_ok(state: dict[str, Any]) -> None:
+    assert state["code"] == 0
+    assert "--nmg-shot-on=rider_thrown,impact_word" in state["runner"].calls[0]
+    payload = json.loads(state["out"])
+    assert [row["name"] for row in payload["shots"]] == ["rider_thrown", "impact_word"]
+    assert payload["exit_warnings"] == []
+
+
+@then('an unrequested event shot fails with "shot.not_requested" naming the missing shot')
+def _then_event_shot_missing(state: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    state["runner"] = FakeGodotRunner({"--": CommandResult(1, stdout="timed out: impact_word\n")})
+    target = state["tmp"] / "build" / "shots" / "missing.png"
+    _run_cli(
+        state,
+        ["shot", str(target), "--on", "impact_word", "--project", str(state["project"])],
+        capsys,
+    )
+    assert state["code"] == 1
+    assert "ERROR [shot.not_requested]" in state["err"]
+    assert "impact_word" in state["err"]
+
+
+@then('an invalid event shot name fails before launch with "shot.invalid_on"')
+def _then_event_shot_invalid(state: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    runner = FakeGodotRunner()
+    state["runner"] = runner
+    target = state["tmp"] / "build" / "shots" / "invalid.png"
+    _run_cli(
+        state,
+        ["shot", str(target), "--on", "bad name", "--project", str(state["project"])],
+        capsys,
+    )
+    assert state["code"] == 1
+    assert "ERROR [shot.invalid_on]" in state["err"]
+    assert runner.calls == []
+
+
+@scenario(FEATURE, "Named event screenshots capture multiple moments and report missing shots")
+def test_scn009_named_event_screenshots() -> None:
+    pass
