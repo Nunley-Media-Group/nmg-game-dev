@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.64.1] - 2026-12-20
+
+### Bug Fixes
+
+- Fixed setup checks flagging built-in Godot scripts as modified after the Godot editor rewrites their references to unique identifiers. Matching references are now treated as unchanged and preserved on refresh, while mismatched or unreadable entries are still flagged and restored when refreshed. (#328)
+
 ## [0.64.0] - 2026-12-20
 
 ### Features
