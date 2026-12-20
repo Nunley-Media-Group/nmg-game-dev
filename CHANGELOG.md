@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-20
+
+### Features
+
+- The audio component now routes music to a Music bus and sound effects, interface sounds, and stingers to an SFX bus under Master, ensuring missing buses at runtime without altering existing layouts. Volume controls now drive those buses directly so game code can mute, add effects, and share levels with its own audio players. (#323)
+
 ## [0.43.0] - 2026-12-20
 
 ### Features
