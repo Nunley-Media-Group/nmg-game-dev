@@ -122,7 +122,12 @@ def test_shot_passes_the_launch_options_and_prints_the_result_json(
     )
     assert code == 0
     result = json.loads(capsys.readouterr().out)
-    assert result == {"path": str(target.absolute()), "width": 1280, "height": 720}
+    assert result == {
+        "path": str(target.absolute()),
+        "width": 1280,
+        "height": 720,
+        "exit_warnings": [],
+    }
     call = runner.calls[0]
     assert call[:4] == ["--", "--at=Forest", "--hour=18", "--nmg-test-saves"]
     assert call[-1] == "--nmg-shot-after=3"

@@ -113,6 +113,14 @@ if rest[:2] == ["-s", "res://addons/nmg_game_dev/tests/run_tests.gd"]:
         print(f"PASS {name}")
     print(f"{len(required)} passed, 0 failed")
     sys.exit(0)
+if rest[:2] == ["-s", "res://addons/nmg_game_dev/tests/shot_leak_check.gd"]:
+    if mode == "shot_leak":
+        print("WARNING: 2 ObjectDB instances were leaked at exit.")
+        sys.exit(0)
+    if mode == "shot_leak_resource":
+        print("ERROR: 1 resources still in use at exit.")
+        sys.exit(0)
+    sys.exit(0)
 if rest[:1] == ["--check-only"]:
     if mode == "check_error" and rest[2].endswith("probe_audio.gd"):
         print("SCRIPT ERROR: Parse Error: Unexpected identifier")
@@ -387,16 +395,17 @@ def test_steps_run_import_then_addon_tests_then_probe(gate: Gate) -> None:
     commands = [call["argv"][call["argv"].index("--path") + 2 :] for call in calls]
     assert commands[0] == ["--import"]
     assert commands[1] == ["-s", "res://addons/nmg_game_dev/tests/run_tests.gd"]
-    assert commands[2][:3] == ["-s", "res://.godot/nmg_probes/probe_asset.gd", "--"]
-    assert calls[2]["params"] == {"glb": "res://Crate.glb"}
-    assert calls[2]["probe_exists"] is True
+    assert commands[2] == ["-s", "res://addons/nmg_game_dev/tests/shot_leak_check.gd"]
+    assert commands[3][:3] == ["-s", "res://.godot/nmg_probes/probe_asset.gd", "--"]
+    assert calls[3]["params"] == {"glb": "res://Crate.glb"}
+    assert calls[3]["probe_exists"] is True
     # Every probe script parses, then the anims, terrain, and audio probes smoke-run.
     probes = sorted(path.name for path in (REPO_ROOT / "src/nmg_game_dev/godot/gd").glob("*.gd"))
     checked = [command for command in commands if command[:1] == ["--check-only"]]
     assert checked == [["--check-only", "-s", f"res://.godot/nmg_probes/{name}"] for name in probes]
     smoke = [
         (call["argv"][call["argv"].index("-s") + 1].rsplit("/", 1)[-1], call["params"])
-        for call in calls[3 + len(probes) :]
+        for call in calls[4 + len(probes) :]
     ]
     expected_anims = json.loads((FIXTURE / "expected-anims.json").read_text(encoding="utf-8"))
     expected_terrain = json.loads((FIXTURE / "expected-terrain.json").read_text(encoding="utf-8"))
@@ -438,6 +447,14 @@ def test_addon_test_failure_exits_5(gate: Gate, mode: str) -> None:
     assert result.returncode == 5
     assert "add-on tests failed" in result.stderr
     assert len(gate.godot_calls()) == 2
+
+
+@pytest.mark.parametrize("mode", ["shot_leak", "shot_leak_resource"])
+def test_shot_leak_warning_exits_5(gate: Gate, mode: str) -> None:
+    result = gate.run(FAKE_GODOT_MODE=mode, **gate.with_path_godot())
+    assert result.returncode == 5
+    assert "shot leak check failed" in result.stderr
+    assert len(gate.godot_calls()) == 3
 
 
 def test_a_missing_build_test_exits_5_and_names_it(gate: Gate) -> None:

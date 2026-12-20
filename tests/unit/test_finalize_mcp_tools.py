@@ -382,7 +382,12 @@ def test_game_screenshot_saves_a_relative_path_under_the_consumer_root(tmp_path:
         godot=godot,
     )
     target = root / "build" / "shots" / "forest.png"
-    assert response == {"path": str(target.absolute()), "width": 1280, "height": 720}
+    assert response == {
+        "path": str(target.absolute()),
+        "width": 1280,
+        "height": 720,
+        "exit_warnings": [],
+    }
     assert target.is_file()
     assert godot.calls[0][:4] == ["--", "--at=Forest", "--hour=18", "--nmg-test-saves"]
     assert godot.calls[0][-1] == "--nmg-shot-after=3"
@@ -429,6 +434,31 @@ def test_game_screenshot_without_godot_returns_godot_not_found(
     monkeypatch.setattr("nmg_game_dev.godot.shot.resolve_godot", _missing)
     response = game_screenshot("a.png", project_root=_consumer(tmp_path))
     assert response["error"]["code"] == "godot.not_found"
+
+
+def test_game_screenshot_reports_exit_warnings_without_failing(tmp_path: Path) -> None:
+    def run(args: list[str], project: Path) -> CommandResult:
+        target = next(arg for arg in args if arg.startswith("--nmg-shot=")).removeprefix(
+            "--nmg-shot="
+        )
+        header = (
+            b"\x89PNG\r\n\x1a\n"
+            + struct.pack(">I", 13)
+            + b"IHDR"
+            + struct.pack(">II", 64, 32)
+            + bytes([8, 6, 0, 0, 0])
+        )
+        Path(target).write_bytes(header + b"\x00\x00\x00\x00")
+        return CommandResult(0, stderr="WARNING: 1 ObjectDB instances were leaked at exit.\n")
+
+    response = game_screenshot(
+        "a.png",
+        project_root=_consumer(tmp_path),
+        godot=FakeGodotRunner({"--": run}),
+    )
+    assert response["width"] == 64
+    assert response["height"] == 32
+    assert response["exit_warnings"] == ["WARNING: 1 ObjectDB instances were leaked at exit."]
 
 
 # --- import_audio finishing settings (#252 FR2, T004) -------------------------------

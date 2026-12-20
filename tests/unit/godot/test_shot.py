@@ -9,7 +9,14 @@ from pathlib import Path
 import pytest
 
 from nmg_game_dev.godot.runner import CommandResult, SubprocessGodotRunner
-from nmg_game_dev.godot.shot import NO_IMAGE_TAIL, SHOT_GRACE_S, png_size, shot_args, take_shot
+from nmg_game_dev.godot.shot import (
+    NO_IMAGE_TAIL,
+    SHOT_GRACE_S,
+    extract_exit_warnings,
+    png_size,
+    shot_args,
+    take_shot,
+)
 from nmg_game_dev.pipeline.errors import PipelineError
 from tests.godot_fakes import FakeGodotRunner
 
@@ -49,7 +56,12 @@ def test_a_saved_png_is_reported_with_its_size(tmp_path: Path) -> None:
     target = tmp_path / "build" / "shots" / "forest.png"
     runner = _writes_png(1280, 720)
     result = take_shot(tmp_path, target, 3, ["--at=Forest", "--hour=18"], runner=runner)
-    assert result == {"path": str(target.absolute()), "width": 1280, "height": 720}
+    assert result == {
+        "path": str(target.absolute()),
+        "width": 1280,
+        "height": 720,
+        "exit_warnings": [],
+    }
     assert runner.calls[0] == shot_args(target.absolute(), 3, ["--at=Forest", "--hour=18"])
     assert runner.timeouts == [3 + SHOT_GRACE_S]
     assert runner.projects == [tmp_path]
@@ -157,3 +169,33 @@ def test_the_windowed_runner_argv_omits_headless(tmp_path: Path) -> None:
     assert windowed[1:5] == ["--audio-driver", "Dummy", "--path", str(tmp_path)]
     headless = SubprocessGodotRunner(binary).argv(["--import"], project=tmp_path)
     assert headless[1] == "--headless"
+
+
+def test_exit_warnings_reports_leak_lines_from_stdout_and_stderr_without_failing(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "shot.png"
+
+    def run(args: list[str], project: Path) -> CommandResult:
+        target.write_bytes(_png(320, 180))
+        return CommandResult(
+            0,
+            stdout=(
+                "Godot Engine v4\n"
+                "WARNING: 3 ObjectDB instances were leaked at exit.\n"
+                "Some harmless line\n"
+            ),
+            stderr="ERROR: 2 resources still in use at exit.\n",
+        )
+
+    result = take_shot(tmp_path, target, 1, [], runner=FakeGodotRunner({"--": run}))
+    assert result == {
+        "path": str(target.absolute()),
+        "width": 320,
+        "height": 180,
+        "exit_warnings": [
+            "WARNING: 3 ObjectDB instances were leaked at exit.",
+            "ERROR: 2 resources still in use at exit.",
+        ],
+    }
+    assert extract_exit_warnings("all clean\n", "") == []
