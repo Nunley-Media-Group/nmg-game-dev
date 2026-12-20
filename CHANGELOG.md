@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-20
+
+### Features
+
+- Mission definitions now include optional runtime scene, runtime resource, and rewards fields while remaining compatible with older mission files and game subclasses, and design scaffolding now detects implemented missions without overwriting existing files and reports missing runtime scenes. (#321)
+
 ## [0.55.0] - 2026-12-20
 
 ### Features
