@@ -63,7 +63,8 @@ def test_texture_backends_reports_each_backend(
 
     monkeypatch.setattr(generate, "probe", lambda: APPLE_SILICON_32GB)
     result = server.texture_backends()
-    assert set(result["backends"]) == {"z-image-turbo", "flux2-klein-4b"}
+    assert set(result["backends"]) == {"z-image-turbo", "flux2-klein-4b", "nano-banana"}
+    assert result["backends"]["nano-banana"] == "available"
     assert set(result["backends"].values()) <= {"available", "not_installed", "insufficient_memory"}
 
 

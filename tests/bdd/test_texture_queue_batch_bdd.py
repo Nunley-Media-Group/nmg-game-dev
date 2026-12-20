@@ -215,8 +215,9 @@ def _nothing_started(ctx: dict[str, Any]) -> None:
 @then("the backend status is dependencies_missing")
 def _status_reports_it(ctx: dict[str, Any]) -> None:
     status = backend_status(env=ctx["env"], facts=APPLE_SILICON_32GB, deps_probe=ctx["probe"])
-    assert set(status) == set(REGISTRY)
-    assert set(status.values()) == {"dependencies_missing"}
+    assert set(status) == set(REGISTRY) | {"nano-banana"}
+    assert status["nano-banana"] == "available"
+    assert {status[k] for k in REGISTRY} == {"dependencies_missing"}
 
 
 # --- SCN003 ------------------------------

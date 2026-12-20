@@ -285,6 +285,7 @@ def test_backend_status_reports_dependencies_missing_for_each_available_backend(
     assert status == {
         "z-image-turbo": "dependencies_missing",
         "flux2-klein-4b": "dependencies_missing",
+        "nano-banana": "available",
     }
 
 

@@ -53,7 +53,11 @@ def test_status_prints_availability_for_both_backends(
     monkeypatch.setenv("TEXTURE_GEN_MODELS_DIR", str(models))
     assert main(["status"]) == 0
     table = json.loads(capsys.readouterr().out)
-    assert table == {"z-image-turbo": "available", "flux2-klein-4b": "available"}
+    assert table == {
+        "z-image-turbo": "available",
+        "flux2-klein-4b": "available",
+        "nano-banana": "available",
+    }
 
 
 def test_generate_without_models_exits_one_with_remediation(
