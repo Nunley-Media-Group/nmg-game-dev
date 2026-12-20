@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-20
+
+### Features
+
+- Finalized mesh exports now reference the separate texture files beside each model instead of embedding duplicate copies inside the binary file, so Godot imports each texture once and material variants share the same normal and ORM resources. Re-finalizing removes legacy extracted texture copies left by earlier versions without touching contract or unrelated files, missing textures fail up front before anything changes, and the asset probe verifies every material references its sibling texture files. (#332)
+
 ## [0.61.1] - 2026-12-20
 
 ### Internal
