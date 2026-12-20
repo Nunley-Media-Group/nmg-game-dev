@@ -994,3 +994,27 @@ def test_default_list_collections_parses_output_and_handles_failures(
 
     monkeypatch.setattr(subprocess, "run", bad_json)
     assert convert_runner.default_list_collections(blend) == frozenset()
+
+
+def test_default_import_wav_resume_checks_derived_loop_flag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#312 AC5: resumed conversion passes the derived loop flag to installed_result."""
+    seen: list[tuple[object, ...]] = []
+    monkeypatch.setattr("nmg_game_dev.godot.binary.resolve_godot", lambda: tmp_path / "godot")
+
+    def installed(*args: object) -> dict[str, str]:
+        seen.append(args[:4])
+        return {"godot_asset": "res://assets/Audio/EngineLoop.wav"}
+
+    def never(*_args: object) -> None:
+        raise AssertionError("import_wav must not run when EngineLoop is already installed")
+
+    monkeypatch.setattr("nmg_game_dev.audio.godot_import.installed_result", installed)
+    monkeypatch.setattr("nmg_game_dev.audio.godot_import.import_wav", never)
+    wav = tmp_path / "EngineLoop.wav"
+    item = AudioItem("SFX", "EngineLoop", wav, True)
+    assert convert_runner.default_import_wav(tmp_path, item) == {
+        "godot_asset": "res://assets/Audio/EngineLoop.wav"
+    }
+    assert seen == [(tmp_path, "sfx", "EngineLoop", True)]

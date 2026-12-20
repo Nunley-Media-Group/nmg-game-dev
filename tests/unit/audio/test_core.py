@@ -47,6 +47,35 @@ def _game_files(project: Path) -> list[str]:
     return sorted(p.relative_to(game).as_posix() for p in game.rglob("*") if p.is_file())
 
 
+def test_loop_named_sfx_imports_looping_and_explicit_or_stored_wins(
+    project: Path, source_file: Callable[[str], Path], godot: FakeGodotRunner
+) -> None:
+    """#312 AC1 & AC3: EngineLoop defaults to looping; explicit/stored false overrides it."""
+    src = source_file("tone.wav")
+
+    first = import_audio(src, "EngineLoop", "sfx", godot=godot)
+    assert first["looping"] is True
+    assert first["finish"]["loop_crossfade_ms"] > 0
+    config = _import_config(project / "game" / "assets" / "Audio" / "EngineLoop.wav")
+    assert config[("params", "edit/loop_mode")] == "2"
+    stored = json.loads((project / "SourceArt" / "Audio" / "audio.json").read_text())
+    assert stored["sounds"]["EngineLoop"]["loop"] is True
+
+    # Explicit loop=False overrides the name and is persisted; re-import honors stored false.
+    overridden = import_audio(src, "EngineLoop", "sfx", loop=False, godot=godot)
+    assert overridden["looping"] is False
+    assert overridden["finish"]["loop_crossfade_ms"] == 0
+    config = _import_config(project / "game" / "assets" / "Audio" / "EngineLoop.wav")
+    assert config[("params", "edit/loop_mode")] == "1"
+
+    again = import_audio(src, "EngineLoop", "sfx", godot=godot)
+    assert again["looping"] is False
+
+    # Non-loop name with explicit loop=True still loops.
+    clicked = import_audio(src, "Click", "sfx", loop=True, godot=godot)
+    assert clicked["looping"] is True
+
+
 def test_a_wav_sound_effect_is_stored_and_imported_as_an_audio_stream_wav(
     project: Path, source_file: Callable[[str], Path], godot: FakeGodotRunner
 ) -> None:

@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-12-20
+
+### Features
+
+- Sound effects whose names end in loop now import and convert with looping and loop-seam crossfading enabled by default, while explicit flags and stored per-sound audio settings continue to take precedence and resumed conversions check against the same derived loop setting. (#312)
+
 ## [0.60.0] - 2026-12-20
 
 ### Features

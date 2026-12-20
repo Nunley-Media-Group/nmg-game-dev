@@ -35,6 +35,7 @@ REQUIRED_PHRASES = [
     "generations_count: 1",
     "import_audio",
     "Add no genre, instrument, mood, or vocal element",
+    "name ending in `Loop`",
 ]
 
 
