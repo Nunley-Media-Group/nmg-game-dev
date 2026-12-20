@@ -140,6 +140,56 @@ def test_shot_after_defaults_to_three_seconds(tmp_path: Path) -> None:
     assert runner.calls[0][-1] == "--nmg-shot-after=3"
 
 
+def test_shot_repeatable_on_flag_passes_nmg_shot_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = _project(tmp_path)
+    target = tmp_path / "ride.png"
+
+    def run(args: list[str], proj: Path) -> CommandResult:
+        (tmp_path / "ride-thrown.png").write_bytes(_png(100, 50))
+        (tmp_path / "ride-impact.png").write_bytes(_png(100, 50))
+        return CommandResult(0)
+
+    code = main(
+        [
+            "shot",
+            str(target),
+            "--on",
+            "thrown",
+            "--on",
+            "impact",
+            "--after",
+            "15",
+            "--project",
+            str(project),
+            "--",
+            "--at=Track",
+        ],
+        runner=FakeGodotRunner({"--": run}),
+    )
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert [row["name"] for row in payload["shots"]] == ["thrown", "impact"]
+    assert payload["exit_warnings"] == []
+
+
+def test_shot_invalid_on_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = main(
+        [
+            "shot",
+            str(tmp_path / "ride.png"),
+            "--on",
+            "bad name",
+            "--project",
+            str(_project(tmp_path)),
+        ],
+        runner=FakeGodotRunner(),
+    )
+    assert code == 1
+    assert "ERROR [shot.invalid_on]" in capsys.readouterr().err
+
+
 def test_a_shot_that_writes_no_png_prints_shot_no_image_and_exits_1(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

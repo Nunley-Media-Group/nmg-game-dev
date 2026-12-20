@@ -15,7 +15,9 @@ from nmg_game_dev.godot.shot import (
     extract_exit_warnings,
     png_size,
     shot_args,
+    shot_output_path,
     take_shot,
+    validate_shot_names,
 )
 from nmg_game_dev.pipeline.errors import PipelineError
 from tests.godot_fakes import FakeGodotRunner
@@ -199,3 +201,103 @@ def test_exit_warnings_reports_leak_lines_from_stdout_and_stderr_without_failing
         ],
     }
     assert extract_exit_warnings("all clean\n", "") == []
+
+
+def test_shot_args_and_output_path_with_on_names(tmp_path: Path) -> None:
+    target = tmp_path / "ride.png"
+    assert shot_args(target, 20, ["--at=Track"], on=["rider_thrown", "impact_word"]) == [
+        "--",
+        "--at=Track",
+        "--nmg-test-saves",
+        f"--nmg-shot={target}",
+        "--nmg-shot-after=20",
+        "--nmg-shot-on=rider_thrown,impact_word",
+    ]
+    assert shot_output_path(target, "rider_thrown", 1) == target
+    assert shot_output_path(target, "rider_thrown", 2) == tmp_path / "ride-rider_thrown.png"
+    assert validate_shot_names(["a", "b", "a"]) == ["a", "b"]
+
+
+def test_take_shot_single_event_name_returns_flat_result(tmp_path: Path) -> None:
+    target = tmp_path / "ride.png"
+    runner = _writes_png(800, 600)
+    result = take_shot(tmp_path, target, 20, ["--at=Track"], on=["rider_thrown"], runner=runner)
+    assert result == {
+        "path": str(target.absolute()),
+        "width": 800,
+        "height": 600,
+        "exit_warnings": [],
+    }
+    assert "--nmg-shot-on=rider_thrown" in runner.calls[0]
+    assert "--nmg-shot-after=20" in runner.calls[0]
+    assert runner.timeouts == [20 + SHOT_GRACE_S]
+
+
+def test_take_shot_multiple_event_names_returns_shots_list(tmp_path: Path) -> None:
+    base = tmp_path / "ride.png"
+    first = tmp_path / "ride-rider_thrown.png"
+    second = tmp_path / "ride-impact_word.png"
+    first.write_bytes(_png(1, 1))
+    second.write_bytes(_png(1, 1))
+    stale_removed: dict[str, bool] = {}
+
+    def run(args: list[str], project: Path) -> CommandResult:
+        stale_removed["first"] = not first.exists()
+        stale_removed["second"] = not second.exists()
+        first.write_bytes(_png(640, 360))
+        second.write_bytes(_png(640, 360))
+        return CommandResult(0, stderr="WARNING: 1 ObjectDB instances were leaked at exit.\n")
+
+    result = take_shot(
+        tmp_path,
+        base,
+        20,
+        [],
+        on=["rider_thrown", "impact_word"],
+        runner=FakeGodotRunner({"--": run}),
+    )
+    assert stale_removed == {"first": True, "second": True}
+    assert result == {
+        "shots": [
+            {"name": "rider_thrown", "path": str(first.absolute()), "width": 640, "height": 360},
+            {"name": "impact_word", "path": str(second.absolute()), "width": 640, "height": 360},
+        ],
+        "exit_warnings": ["WARNING: 1 ObjectDB instances were leaked at exit."],
+    }
+
+
+def test_take_shot_missing_event_shot_raises_shot_not_requested(tmp_path: Path) -> None:
+    base = tmp_path / "ride.png"
+    first = tmp_path / "ride-first.png"
+
+    def run(args: list[str], project: Path) -> CommandResult:
+        first.write_bytes(_png(32, 32))
+        return CommandResult(1, stdout="NmgLaunch: timed out waiting for shots: second\n")
+
+    with pytest.raises(PipelineError) as caught:
+        take_shot(
+            tmp_path,
+            base,
+            10,
+            [],
+            on=["first", "second"],
+            runner=FakeGodotRunner({"--": run}),
+        )
+    error = caught.value
+    assert error.code == "shot.not_requested"
+    assert "second" in error.message
+    assert "timed out waiting for shots: second" in error.message
+    assert 'NmgLaunch.request_shot("second")' in error.remediation
+    assert "after" in error.remediation
+
+
+@pytest.mark.parametrize(
+    "bad_on",
+    [[""], ["bad name"], ["bad/name"], ["bad.name"], ["any", "other"]],
+)
+def test_take_shot_invalid_on_fails_before_launch(tmp_path: Path, bad_on: list[str]) -> None:
+    runner = FakeGodotRunner()
+    with pytest.raises(PipelineError) as caught:
+        take_shot(tmp_path, tmp_path / "ride.png", 5, [], on=bad_on, runner=runner)
+    assert caught.value.code == "shot.invalid_on"
+    assert runner.calls == []
