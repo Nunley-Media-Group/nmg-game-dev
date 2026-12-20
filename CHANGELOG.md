@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-20
+
+### Features
+
+- Finalized environment pieces and props now import into Godot with collision shapes that match their asset class, with trimesh static collision for environment pieces, convex static collision for props, no collision for characters, and verification that fails when imported collision does not match. (#314)
+
 ## [0.45.0] - 2026-12-20
 
 ### Features
