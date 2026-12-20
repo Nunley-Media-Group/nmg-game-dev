@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-20
+
+### Features
+
+- Finalize requests from project conversion, the command line, and the finalize tool now share one request resolver so project budget overrides and material variants stay consistent across entry points, and the finalize cache now keys on each asset class's effective Desktop and Mobile budgets so editing another class or reformatting the budget file preserves existing cache entries. (#318)
+
 ## [0.42.0] - 2026-12-20
 
 ### Features

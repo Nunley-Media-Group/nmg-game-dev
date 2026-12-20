@@ -229,7 +229,7 @@ class TestCache:
             godot=FinalizeGodot(tmp_path),
         )
         budgets = tmp_path / "nmg-budgets.json"
-        budgets.write_text('{"Props": {"poly_budget": 5000}}', encoding="utf-8")
+        budgets.write_text('{"standard_prop": {"tris": 5000}}', encoding="utf-8")
         request = blend_request.model_copy(update={"budgets_path": budgets})
 
         runner = FakeStepRunner(request)
@@ -239,6 +239,47 @@ class TestCache:
         # variants output, which is byte-identical here, so their cached results stay valid.  The
         # export_anims probe is not cached, so it runs after them.
         assert runner.steps_run() == ["validate", "bake", "variants", "export_anims"]
+
+    def test_changing_another_classes_budget_keeps_the_cache(
+        self, blend_request: FinalizeRequest, tmp_path: Path, jobs: _Counter
+    ) -> None:
+        budgets = tmp_path / "nmg-budgets.json"
+        budgets.write_text("{}", encoding="utf-8")
+        request = blend_request.model_copy(update={"budgets_path": budgets})
+        _run(request, tmp_path, jobs, FakeStepRunner(request), godot=FinalizeGodot(tmp_path))
+
+        for content in (
+            '{"character": {"tris": 20000}}',
+            '{\n  "character": {\n    "desktop": {"tris": 90000},\n    "tris": 25000\n  }\n}\n',
+            "{}",
+        ):
+            budgets.write_text(content, encoding="utf-8")
+            runner = FakeStepRunner(request)
+            result = _run(request, tmp_path, jobs, runner, godot=FinalizeGodot(tmp_path))
+            by_step = {step.step: step for step in result.steps}
+            assert by_step["validate"].cache_hit is True
+            assert by_step["bake"].cache_hit is True
+            assert by_step["variants"].cache_hit is True
+            assert by_step["export"].cache_hit is True
+            assert runner.steps_run() == ["export_anims"]
+
+    def test_invalid_budget_file_fails_before_checkpoint_or_any_step(
+        self, session_request: FinalizeRequest, tmp_path: Path, jobs: _Counter
+    ) -> None:
+        budgets = tmp_path / "nmg-budgets.json"
+        budgets.write_text('{"Props": {"poly_budget": 5000}}', encoding="utf-8")
+        request = session_request.model_copy(update={"budgets_path": budgets})
+        blender = FakeBlenderSession()
+        runner = FakeStepRunner(request)
+        godot = FinalizeGodot(tmp_path)
+        with pytest.raises(PipelineError) as info:
+            _run(request, tmp_path, jobs, runner, godot=godot, blender=blender)
+
+        assert info.value.code == "variants.budget_override_invalid"
+        assert blender.checkpoints == []
+        assert blender.load_backs == []
+        assert runner.steps_run() == []
+        assert godot.calls == []
 
 
 class TestGates:
@@ -601,7 +642,7 @@ class TestStepVersion:
             blobs={},
             job_dir=jobs.next(),
         )
-        monkeypatch.setattr(steps_module, "_STEP_VERSION", "5")
+        monkeypatch.setattr(steps_module, "_STEP_VERSION", "6")
 
         godot = FinalizeGodot(tmp_path)
         runner = FakeStepRunner(blend_request)
@@ -611,4 +652,4 @@ class TestStepVersion:
         assert imported.cache_hit is False
         assert godot.count("--import") == 1
         assert runner.steps_run() == list(BLENDER_STEPS)
-        assert steps_module._STEP_VERSION == "5"
+        assert steps_module._STEP_VERSION == "6"

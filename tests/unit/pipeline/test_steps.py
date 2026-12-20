@@ -201,13 +201,13 @@ def test_import_godot_chain_is_the_six_step_mesh_chain() -> None:
     )
 
 
-def test_import_godot_is_a_godot_step_and_the_salt_is_five() -> None:
+def test_import_godot_is_a_godot_step_and_the_salt_is_six() -> None:
     from nmg_game_dev.pipeline.steps import _STEP_VERSION, STEPS
 
     assert STEPS["import_godot"].kind == "godot"
     assert STEPS["import_anims"].kind == "godot"
     assert "import_ue" not in STEPS
-    assert _STEP_VERSION == "5"
+    assert _STEP_VERSION == "6"
 
 
 def test_the_import_godot_settings_cover_collection_category_and_export_root(
@@ -240,3 +240,111 @@ def test_the_bake_key_version_mirrors_the_add_on_bake_version() -> None:
     match = re.search(r'^BAKE_VERSION = "([^"]+)"$', _BAKE_CACHE.read_text(), re.MULTILINE)
     assert match is not None
     assert match.group(1) == _BAKE_VERSION
+
+
+def test_budget_fingerprint_ignores_other_classes_and_formatting(tmp_path: Path) -> None:
+    from nmg_game_dev.pipeline.steps import budget_fingerprint
+
+    none_hash = budget_fingerprint(None, "standard_prop")
+    other = tmp_path / "nmg-budgets.json"
+    other.write_text('{"character": {"tris": 20000}}', encoding="utf-8")
+    assert budget_fingerprint(other, "standard_prop") == none_hash
+
+    other.write_text(
+        '{\n    "character": {\n        "desktop": {"tris": 80000},\n'
+        '        "tris": 22000\n    }\n}\n',
+        encoding="utf-8",
+    )
+    assert budget_fingerprint(other, "standard_prop") == none_hash
+
+    # Explicit value equal to contract default produces the same effective budget hash.
+    same = tmp_path / "same.json"
+    same.write_text('{\n  "standard_prop": {\n    "tris": 3000\n  }\n}\n', encoding="utf-8")
+    assert budget_fingerprint(same, "standard_prop") == none_hash
+
+
+def test_budget_fingerprint_tracks_effective_mobile_and_desktop_budgets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nmg_game_dev.pipeline import steps as steps_module
+    from nmg_game_dev.pipeline.steps import budget_fingerprint
+
+    base = budget_fingerprint(None, "standard_prop")
+    mobile_override = tmp_path / "mobile.json"
+    mobile_override.write_text('{"standard_prop": {"tris": 5000}}', encoding="utf-8")
+    assert budget_fingerprint(mobile_override, "standard_prop") != base
+
+    desktop_override = tmp_path / "desktop.json"
+    desktop_override.write_text('{"standard_prop": {"desktop": {"tris": 12000}}}', encoding="utf-8")
+    assert budget_fingerprint(desktop_override, "standard_prop") != base
+    assert budget_fingerprint(desktop_override, "standard_prop") != budget_fingerprint(
+        mobile_override, "standard_prop"
+    )
+
+    # Formatting changes on the same override leave the hash identical.
+    reformatted = tmp_path / "reformatted.json"
+    reformatted.write_text(
+        '{\n  "standard_prop": {\n    "desktop": {\n      "tris": 12000\n    }\n  }\n}\n',
+        encoding="utf-8",
+    )
+    assert budget_fingerprint(reformatted, "standard_prop") == budget_fingerprint(
+        desktop_override, "standard_prop"
+    )
+
+    # Changing the contract budget table for standard_prop changes its hash, not character's.
+    original_table = steps_module._BUDGET_TABLE
+    patched_table = tmp_path / "budgets.py"
+    source = original_table.read_text(encoding="utf-8")
+    updated = source.replace(
+        '"standard_prop": {\n        "desktop": {"tris": 10000',
+        '"standard_prop": {\n        "desktop": {"tris": 11000',
+    )
+    assert updated != source
+    patched_table.write_text(updated, encoding="utf-8")
+    character_base = budget_fingerprint(None, "character")
+    monkeypatch.setattr(steps_module, "_BUDGET_TABLE", patched_table)
+    assert budget_fingerprint(None, "standard_prop") != base
+    assert budget_fingerprint(None, "character") == character_base
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not valid json",
+        "[]",
+        '{"Props": {"tris": 5000}}',
+        '{"standard_prop": {"poly_budget": 5000}}',
+        '{"standard_prop": {"tris": -1}}',
+    ],
+)
+def test_budget_fingerprint_rejects_invalid_override_file(tmp_path: Path, content: str) -> None:
+    from nmg_game_dev.pipeline.errors import PipelineError
+    from nmg_game_dev.pipeline.steps import budget_fingerprint
+
+    bad = tmp_path / "nmg-budgets.json"
+    bad.write_text(content, encoding="utf-8")
+    with pytest.raises(PipelineError) as info:
+        budget_fingerprint(bad, "standard_prop")
+    assert info.value.code == "variants.budget_override_invalid"
+
+
+def test_budget_fingerprint_rejects_missing_override_file(tmp_path: Path) -> None:
+    from nmg_game_dev.pipeline.errors import PipelineError
+    from nmg_game_dev.pipeline.steps import budget_fingerprint
+
+    with pytest.raises(PipelineError) as info:
+        budget_fingerprint(tmp_path / "missing.json", "standard_prop")
+    assert info.value.code == "variants.budget_override_invalid"
+
+
+def test_budget_fingerprint_rejects_missing_budget_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nmg_game_dev.pipeline import steps as steps_module
+    from nmg_game_dev.pipeline.errors import PipelineError
+    from nmg_game_dev.pipeline.steps import budget_fingerprint
+
+    monkeypatch.setattr(steps_module, "_BUDGET_TABLE", tmp_path / "missing-budgets.py")
+    with pytest.raises(PipelineError) as info:
+        budget_fingerprint(None, "standard_prop")
+    assert info.value.code == "variants.budget_override_invalid"
