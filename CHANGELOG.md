@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-20
+
+### Features
+
+- The audio component now supports sound effects that follow a moving 3D node and clean up when it exits or finishes, caller-owned looping players using an isolated duplicated stream, public stream lookup sharing the single missing-sound warning, and a query for the active music track name. (#324)
+
 ## [0.47.0] - 2026-12-20
 
 ### Features
