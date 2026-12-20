@@ -76,6 +76,20 @@ def test_report_lists_every_section() -> None:
 def test_report_records_done_deletions_and_empty_sections() -> None:
     text = render_report([], [], [], ["Content/", "Game.uproject"], deleted=True)
     assert "## Converted\n\nNone.\n" in text
+    assert "## Refreshed audio tables" not in text
     assert "## Failed\n\nNone.\n" in text
     assert "## Manual port\n\nNone.\n" in text
     assert text.endswith("done: `Content/`, `Game.uproject`\n")
+
+
+def test_report_lists_refreshed_audio_tables_when_present() -> None:
+    """#313 AC4: conversion report names each Audio table that was refreshed."""
+    text = render_report(
+        ["audio:SFX/Click"],
+        [],
+        [],
+        [],
+        deleted=True,
+        refreshed_tables=["game/systems/Audio/audio_table.tres"],
+    )
+    assert "## Refreshed audio tables\n\n- `game/systems/Audio/audio_table.tres`\n" in text

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from nmg_game_dev.convert.plan import AssetItem, AudioItem, ScaffoldItem, discover
-from tests.convert_fakes import make_unreal_consumer, snapshot
+from tests.convert_fakes import _backlog_entry, make_unreal_consumer, snapshot
 
 
 def test_discover_lists_every_item_without_writing(tmp_path: Path) -> None:
@@ -107,3 +108,29 @@ def test_unreadable_sidecar_is_an_item_problem(tmp_path: Path) -> None:
 def test_empty_project_plans_nothing(tmp_path: Path) -> None:
     plan = discover(tmp_path)
     assert plan.items == [] and plan.manual_port == [] and plan.deletions == []
+
+
+def test_discover_includes_planned_audio_systems_only(tmp_path: Path) -> None:
+    """#313 FR3: planned Audio/template:audio systems are planned; other planned entries are not."""
+    root = make_unreal_consumer(tmp_path / "Game", commit=False)
+    path = root / "docs" / "design" / "backlog.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["entries"].extend(
+        [
+            _backlog_entry("system", "Audio", "planned"),
+            _backlog_entry("system", "Sound", "planned", template="audio"),
+            _backlog_entry("system", "Unused", "planned"),
+            _backlog_entry("system", "OldAudio", "orphaned", template="audio"),
+            _backlog_entry("region", "Audio", "planned"),
+        ]
+    )
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    scaffolds = discover(root).scaffolds
+    assert scaffolds == [
+        ScaffoldItem("mission", "Intro"),
+        ScaffoldItem("region", "Harbor"),
+        ScaffoldItem("system", "Audio"),
+        ScaffoldItem("system", "Inventory"),
+        ScaffoldItem("system", "Sound"),
+    ]

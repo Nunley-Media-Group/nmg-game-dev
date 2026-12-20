@@ -639,8 +639,15 @@ def test_default_import_wav_counts_an_installed_sound_as_done(
 def test_default_scaffold_maps_report_lines(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def fake(root: Path, report: ScaffoldReport, *, statuses: object) -> None:
+    def fake(
+        root: Path,
+        report: ScaffoldReport,
+        *,
+        statuses: object,
+        include_planned_audio: bool = False,
+    ) -> None:
         assert statuses == {"scaffolded"}
+        assert include_planned_audio is True
         report.lines.append(ScaffoldLine("created", "region", "Harbor", "game/levels/..."))
         report.lines.append(
             ScaffoldLine("error", "mission", "Intro", "bad", code="design.unknown_reference")
@@ -653,6 +660,42 @@ def test_default_scaffold_maps_report_lines(
     ]
 
 
+def test_default_scaffold_reports_audio_error_without_dropping_prior_lines(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from nmg_game_dev.audio.errors import AudioError
+
+    def fake(
+        root: Path,
+        report: ScaffoldReport,
+        *,
+        statuses: object,
+        include_planned_audio: bool = False,
+    ) -> None:
+        report.lines.append(ScaffoldLine("created", "region", "Harbor", "game/levels/..."))
+        report.lines.append(
+            ScaffoldLine("created", "system", "Audio", "game/systems/Audio/audio.gd")
+        )
+        raise AudioError(
+            "audio.duplicate_sound",
+            "Theme.ogg, Theme.wav",
+            "Keep one file per sound name (Theme.ogg or Theme.wav).",
+        )
+
+    monkeypatch.setattr("nmg_game_dev.design.scaffold.run_scaffold", fake)
+    assert convert_runner.default_scaffold(tmp_path) == [
+        ScaffoldOutcome("region", "Harbor", None, "game/levels/..."),
+        ScaffoldOutcome("system", "Audio", None, "game/systems/Audio/audio.gd"),
+        ScaffoldOutcome(
+            "system",
+            "Audio",
+            "audio.duplicate_sound",
+            "Theme.ogg, Theme.wav",
+            "Keep one file per sound name (Theme.ogg or Theme.wav).",
+        ),
+    ]
+
+
 def test_default_preflight_resolves_godot_and_blender(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -661,3 +704,184 @@ def test_default_preflight_resolves_godot_and_blender(
         "nmg_game_dev.pipeline.blender_proc.resolve_blender", lambda: tmp_path / "blender"
     )
     assert convert_runner.default_preflight() == (tmp_path / "godot", tmp_path / "blender")
+
+
+# --- Audio component scaffolding and table refresh (#313) ----------------------------------------
+
+
+def _add_audio_backlog_entry(root: Path, status: str, *, region_music: str | None = None) -> None:
+    path = root / "docs" / "design" / "backlog.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if region_music is not None:
+        for entry in data["entries"]:
+            if entry["type"] == "region" and entry["asset_name"] == "Harbor":
+                entry["fields"]["music"] = region_music
+    data["entries"].append(
+        {
+            "type": "system",
+            "name": "Audio",
+            "asset_name": "Audio",
+            "source": "docs/design/systems/audio.md",
+            "fields": {},
+            "status": status,
+        }
+    )
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", f"add audio entry ({status})")
+
+
+@pytest.mark.parametrize("status", ["planned", "scaffolded"])
+def test_convert_scaffolds_audio_component_with_imported_sounds_and_themes(
+    consumer: Path, status: str
+) -> None:
+    """#313 AC3: planned or scaffolded Audio system yields NmgAudio script + populated table."""
+    _add_audio_backlog_entry(consumer, status, region_music="Theme")
+    fakes = Collaborators()
+    out = io.StringIO()
+    result = run_convert(
+        consumer,
+        onboard=fakes.onboard,
+        finalize=fakes.finalize,
+        import_wav=fakes.import_wav,
+        scaffold=convert_runner.default_scaffold,
+        preflight=fakes.preflight,
+        out=out,
+    )
+
+    assert result.exit_code == 0 and result.failures == []
+    assert "scaffold:system/Audio" in result.converted
+    script = (consumer / "game" / "systems" / "Audio" / "audio.gd").read_text(encoding="utf-8")
+    assert "extends NmgAudio\n" in script
+    assert 'table = load("res://systems/Audio/audio_table.tres")' in script
+    table = (consumer / "game" / "systems" / "Audio" / "audio_table.tres").read_text(
+        encoding="utf-8"
+    )
+    assert '"Click": "res://assets/Audio/Click.wav"' in table
+    assert '"Theme": "res://assets/Audio/Theme.ogg"' in table
+    assert '"Harbor": "Theme"' in table
+
+
+def test_convert_refreshes_existing_audio_table_and_is_byte_identical_on_rerun(
+    consumer: Path,
+) -> None:
+    """#313 AC4: existing table is refreshed, named in report, and unchanged on rerun."""
+    _add_audio_backlog_entry(consumer, "scaffolded", region_music="Theme")
+    table = consumer / "game" / "systems" / "Audio" / "audio_table.tres"
+    table.parent.mkdir(parents=True)
+    table.write_text(
+        '[gd_resource type="Resource" script_class="NmgAudioTable" load_steps=2 format=3]\n'
+        '\n[ext_resource type="Script" path="res://addons/nmg_game_dev/audio/nmg_audio_table.gd"'
+        ' id="1_table"]\n'
+        "\n[resource]\n"
+        'script = ExtResource("1_table")\n'
+        'sounds = {"Old": "res://assets/Audio/Old.wav"}\n'
+        "themes = {}\n",
+        encoding="utf-8",
+    )
+    git(consumer, "add", "-A")
+    git(consumer, "commit", "-q", "-m", "add partial audio table")
+
+    fakes = Collaborators()
+    out = io.StringIO()
+    result = run_convert(
+        consumer,
+        onboard=fakes.onboard,
+        finalize=fakes.finalize,
+        import_wav=fakes.import_wav,
+        scaffold=convert_runner.default_scaffold,
+        preflight=fakes.preflight,
+        out=out,
+    )
+
+    assert result.exit_code == 0 and result.failures == []
+    assert result.refreshed_tables == ["game/systems/Audio/audio_table.tres"]
+    text = table.read_text(encoding="utf-8")
+    assert '"Click": "res://assets/Audio/Click.wav"' in text
+    assert '"Theme": "res://assets/Audio/Theme.ogg"' in text
+    assert '"Harbor": "Theme"' in text
+    report = (consumer / "godot-conversion-report.md").read_text(encoding="utf-8")
+    assert "## Refreshed audio tables\n\n- `game/systems/Audio/audio_table.tres`" in report
+    assert "refreshed game/systems/Audio/audio_table.tres" in out.getvalue()
+
+    before = table.read_bytes()
+    assert convert_runner.default_refresh_audio_tables(consumer) == []
+    assert table.read_bytes() == before
+
+
+def test_convert_without_audio_system_creates_no_audio_system_files(consumer: Path) -> None:
+    """#313 AC5: no Audio system entry means no game/systems/Audio/ directory."""
+    fakes = Collaborators()
+    result = run_convert(
+        consumer,
+        onboard=fakes.onboard,
+        finalize=fakes.finalize,
+        import_wav=fakes.import_wav,
+        scaffold=convert_runner.default_scaffold,
+        preflight=fakes.preflight,
+        out=io.StringIO(),
+    )
+
+    assert result.exit_code == 0
+    assert not (consumer / "game" / "systems" / "Audio").exists()
+
+
+def test_convert_reports_duplicate_sound_keeps_imported_audio_and_resumes_refresh(
+    consumer: Path,
+) -> None:
+    """#313 AC6: duplicate sound fails table refresh with remediation; rerun skips audio import."""
+    _add_audio_backlog_entry(consumer, "scaffolded")
+    table = consumer / "game" / "systems" / "Audio" / "audio_table.tres"
+    table.parent.mkdir(parents=True)
+    table.write_text(
+        '[gd_resource type="Resource" script_class="NmgAudioTable" load_steps=2 format=3]\n',
+        encoding="utf-8",
+    )
+    extra = consumer / "game" / "assets" / "Audio" / "Theme.wav"
+    extra.parent.mkdir(parents=True)
+    extra.write_bytes(b"dup")
+    git(consumer, "add", "-A")
+    git(consumer, "commit", "-q", "-m", "add colliding sound and table")
+
+    fakes = Collaborators()
+    result = run_convert(
+        consumer,
+        onboard=fakes.onboard,
+        finalize=fakes.finalize,
+        import_wav=fakes.import_wav,
+        scaffold=convert_runner.default_scaffold,
+        preflight=fakes.preflight,
+        out=io.StringIO(),
+    )
+
+    assert result.exit_code == 1
+    assert not result.deleted
+    assert [(f.item, f.code) for f in result.failures] == [
+        ("audio:tables", "audio.duplicate_sound")
+    ]
+    assert "Theme.ogg" in result.failures[0].message
+    assert "Theme.wav" in result.failures[0].message
+    assert "Theme.ogg" in result.failures[0].remediation
+    assert "Theme.wav" in result.failures[0].remediation
+    assert (consumer / "game" / "assets" / "Audio" / "Click.wav").is_file()
+    assert (consumer / "game" / "assets" / "Audio" / "Theme.ogg").is_file()
+    report = (consumer / "godot-conversion-report.md").read_text(encoding="utf-8")
+    assert "| `audio:tables` | `audio.duplicate_sound` |" in report
+    assert "Theme.ogg" in report and "Theme.wav" in report
+
+    extra.unlink()
+    rerun = Collaborators()
+    second = run_convert(
+        consumer,
+        onboard=rerun.onboard,
+        finalize=rerun.finalize,
+        import_wav=rerun.import_wav,
+        scaffold=convert_runner.default_scaffold,
+        preflight=rerun.preflight,
+        out=io.StringIO(),
+    )
+
+    assert second.exit_code == 0 and second.deleted
+    assert rerun.imported == []
+    assert second.refreshed_tables == ["game/systems/Audio/audio_table.tres"]
+    assert '"Theme": "res://assets/Audio/Theme.ogg"' in table.read_text(encoding="utf-8")

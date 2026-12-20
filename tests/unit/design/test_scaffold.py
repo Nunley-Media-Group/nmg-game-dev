@@ -569,3 +569,119 @@ def test_existing_audio_script_and_table_are_reported_unchanged_and_not_rewritte
         "unchanged system Audio: game/systems/Audio/audio.gd",
         "unchanged system Audio: game/systems/Audio/audio_table.tres",
     ]
+
+
+def test_audio_system_without_template_infers_nmg_audio_component_and_table(
+    tmp_path: Path,
+) -> None:
+    """#313 AC1: a system named Audio with no template scaffolds NmgAudio and its table."""
+    _project(tmp_path, {"systems/audio.md": "---\ntype: system\nname: Audio\n---\n"})
+    audio_dir = tmp_path / "game" / "assets" / "Audio"
+    audio_dir.mkdir(parents=True)
+    (audio_dir / "Click.wav").write_bytes(b"wav")
+    (audio_dir / "Theme.ogg").write_bytes(b"ogg")
+
+    report = _run(tmp_path)
+
+    script = (tmp_path / AUDIO_SCRIPT).read_text(encoding="utf-8")
+    assert "class_name AudioComponent\n" in script
+    assert "extends NmgAudio\n" in script
+    assert 'table = load("res://systems/Audio/audio_table.tres")' in script
+    table = (tmp_path / AUDIO_TABLE).read_text(encoding="utf-8")
+    assert table.startswith('[gd_resource type="Resource" script_class="NmgAudioTable"')
+    assert '"Click": "res://assets/Audio/Click.wav"' in table
+    assert '"Theme": "res://assets/Audio/Theme.ogg"' in table
+    assert _texts(report) == [
+        "created system Audio: game/systems/Audio/audio.gd",
+        "created system Audio: game/systems/Audio/audio_table.tres",
+    ]
+
+
+def test_explicit_audio_template_under_another_name_still_scaffolds_audio_component(
+    tmp_path: Path,
+) -> None:
+    """#313 AC2: template: audio keeps working for systems not named Audio."""
+    _project(
+        tmp_path,
+        {
+            "systems/inventory.md": SYSTEM,
+            "systems/sound.md": "---\ntype: system\nname: Sound\ntemplate: audio\n---\n",
+        },
+    )
+
+    _run(tmp_path)
+
+    inventory = (tmp_path / SYSTEM_FILE).read_text(encoding="utf-8")
+    assert "extends Node\n" in inventory and "NmgAudio" not in inventory
+    assert not (tmp_path / "game/systems/Inventory/audio_table.tres").exists()
+    sound = (tmp_path / "game/systems/Sound/sound.gd").read_text(encoding="utf-8")
+    assert "extends NmgAudio\n" in sound
+    assert 'table = load("res://systems/Sound/audio_table.tres")' in sound
+    assert (tmp_path / "game/systems/Sound/audio_table.tres").is_file()
+    assert not (tmp_path / "game/systems/Audio").exists()
+
+
+def test_include_planned_audio_scaffolds_only_planned_audio_systems_alongside_statuses(
+    tmp_path: Path,
+) -> None:
+    """#313 FR3: conversion scaffolds planned Audio entries without other planned entries."""
+    _project(
+        tmp_path,
+        {
+            "systems/audio.md": "---\ntype: system\nname: Audio\n---\n",
+            "systems/inventory.md": SYSTEM,
+            "regions/harbor.md": HARBOR,
+            "missions/intro.md": "---\ntype: mission\nname: Intro\n---\n",
+        },
+    )
+    backlog.update_statuses(backlog_path(tmp_path), {"Harbor": "scaffolded"})
+
+    report = ScaffoldReport()
+    run_scaffold(tmp_path, report, statuses={"scaffolded"}, include_planned_audio=True)
+
+    assert _texts(report) == [
+        f"created region Harbor: {HARBOR_FILE}",
+        f"created system Audio: {AUDIO_SCRIPT}",
+        f"created system Audio: {AUDIO_TABLE}",
+    ]
+    assert not (tmp_path / SYSTEM_FILE).exists()
+    assert not (tmp_path / "game/missions/Intro.tres").exists()
+    assert _statuses(tmp_path)["Audio"] == "scaffolded"
+    assert _statuses(tmp_path)["Inventory"] == "planned"
+
+
+def test_audio_system_with_non_audio_template_does_not_infer_audio(tmp_path: Path) -> None:
+    """#313 FR1: an explicit non-audio template in a hand-edited backlog is not overridden."""
+    _project(tmp_path, {"systems/audio.md": "---\ntype: system\nname: Audio\n---\n"})
+    path = backlog_path(tmp_path)
+    updated = [
+        dataclasses.replace(entry, fields={**entry.fields, "template": "lights"})
+        for entry in backlog.load(path)
+    ]
+    backlog.write_atomic(path, backlog.dump(updated))
+
+    _run(tmp_path)
+
+    script = (tmp_path / AUDIO_SCRIPT).read_text(encoding="utf-8")
+    assert "extends Node\n" in script
+    assert not (tmp_path / AUDIO_TABLE).exists()
+
+
+def test_existing_audio_table_skips_render_even_when_sounds_collide(tmp_path: Path) -> None:
+    """#313 AC6: scaffold leaves an existing table unchanged without calling render_table."""
+    _project(tmp_path, {"systems/audio.md": "---\ntype: system\nname: Audio\n---\n"})
+    table = tmp_path / AUDIO_TABLE
+    table.parent.mkdir(parents=True)
+    table.write_text("# existing table\n", encoding="utf-8")
+    audio_dir = tmp_path / "game" / "assets" / "Audio"
+    audio_dir.mkdir(parents=True)
+    (audio_dir / "Theme.wav").write_bytes(b"wav")
+    (audio_dir / "Theme.ogg").write_bytes(b"ogg")
+
+    report = _run(tmp_path)
+
+    assert table.read_text(encoding="utf-8") == "# existing table\n"
+    assert _texts(report) == [
+        f"created system Audio: {AUDIO_SCRIPT}",
+        f"unchanged system Audio: {AUDIO_TABLE}",
+    ]
