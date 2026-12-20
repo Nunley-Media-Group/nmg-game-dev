@@ -19,6 +19,8 @@ from nmg_game_dev.audio.__main__ import main as audio_main
 from nmg_game_dev.finalize import (
     FinalizeService,
     finalize_asset,
+    generate_gemini_music,
+    generate_gemini_speech,
     get_finalize_job,
     get_provider_config,
     import_audio,
@@ -543,3 +545,64 @@ def test_tools_json_lists_get_provider_config_with_optional_project() -> None:
     schema = tools["get_provider_config"]["inputSchema"]
     assert "project" in schema["properties"]
     assert schema["required"] == []
+
+
+def test_generate_gemini_audio_mcp_wrappers_and_tools_json(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt "
+    music_client = SimpleNamespace(
+        interactions=SimpleNamespace(
+            create=lambda **_kw: SimpleNamespace(
+                outputs=[SimpleNamespace(data=wav_bytes, mime_type="audio/wav")]
+            )
+        )
+    )
+    music = generate_gemini_music(
+        "Forest flute",
+        output=str(tmp_path / "Forest.wav"),
+        project=str(tmp_path),
+        env={"GEMINI_API_KEY": "mcp-key"},
+        client=music_client,
+    )
+    assert music["provider"] == "lyria"
+    assert music["generations_count"] == 1
+
+    speech_client = SimpleNamespace(
+        models=SimpleNamespace(
+            generate_content=lambda **_kw: SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    inline_data=SimpleNamespace(
+                                        data=wav_bytes, mime_type="audio/wav"
+                                    )
+                                )
+                            ]
+                        )
+                    )
+                ]
+            )
+        )
+    )
+    speech = generate_gemini_speech(
+        "Hello <laugh>",
+        voice="Kore",
+        output=str(tmp_path / "Greeting.wav"),
+        project=str(tmp_path),
+        env={"GEMINI_API_KEY": "mcp-key"},
+        client=speech_client,
+    )
+    assert speech["provider"] == "gemini-tts"
+    assert speech["voice"] == "Kore"
+
+    missing = generate_gemini_music("No key", project=str(tmp_path), env={})
+    assert missing["error"]["code"] == "gemini.api_key_missing"
+
+    tools = {
+        tool["name"]: tool for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8"))["tools"]
+    }
+    assert tools["generate_gemini_music"]["inputSchema"]["required"] == ["prompt"]
+    assert tools["generate_gemini_speech"]["inputSchema"]["required"] == ["text"]

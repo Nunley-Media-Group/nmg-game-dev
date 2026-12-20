@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-20
+
+### Features
+
+- Game audio generation now picks the right service for music, sound effects, and speech with direct Gemini support for Lyria 4 music and Gemini 3.8 Flash speech backed by Prepay-capped Google AI Ultra credits, keeps ElevenLabs supported and swappable per request, enforces a single take and instrumental music by default without browser automation, and uses service-neutral recovery instructions when decoding fails. (#342)
+
 ## [0.53.0] - 2026-12-20
 
 ### Features

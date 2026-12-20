@@ -96,3 +96,10 @@ def test_a_wav_that_is_not_riff_fails_with_decode_failed(tmp_path: Path) -> None
     assert caught.value.code == "audio.decode_failed"
     assert not dest.exists()
     assert not dest.with_name("Clip.wav.tmp").exists()
+
+
+def test_decode_remediation_is_provider_agnostic() -> None:
+    from nmg_game_dev.audio.convert import _DECODE_REMEDIATION
+
+    assert "elevenlabs" not in _DECODE_REMEDIATION.lower()
+    assert "provider" in _DECODE_REMEDIATION.lower()

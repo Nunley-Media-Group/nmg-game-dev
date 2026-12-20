@@ -21,6 +21,12 @@ GUARDED_NODE_TYPES: tuple[str, ...] = tuple(runpy.run_path(str(HOOK))["AUDIO_NOD
 
 # Body phrases the contract requires. Each must appear in the SKILL.md body.
 REQUIRED_PHRASES = [
+    "nmg-providers.json",
+    "get_provider_config",
+    "lyria-4",
+    "gemini-3.8-flash-tts",
+    "generate_gemini_music",
+    "generate_gemini_speech",
     "creative_get_model_schema",
     "instrumental",
     "lyrics",
@@ -59,10 +65,12 @@ def test_frontmatter_declares_the_fr1_contract() -> None:
     # A colon followed by a space ends a YAML plain scalar, so the frontmatter would not parse.
     assert ": " not in description
     assert "ElevenLabs" in description
+    assert "Lyria" in description
+    assert "Gemini" in description
     assert "sound effect" in description
     assert "music" in description
     assert "speech" in description
-    assert fields["required_mcp"] == "[elevenlabs, finalize]"
+    assert fields["required_mcp"] == "[finalize]"
     assert fields["required_env"] == "[]"
     assert fields["unattended_safe"] == "true"
 
@@ -101,11 +109,25 @@ def test_prompt_comes_only_from_the_brief() -> None:
     assert "Add no genre, instrument, mood, or vocal element" in flow
 
 
+def test_flow_routes_providers_and_forbids_browser_automation() -> None:
+    """#342 AC1, AC2, AC5: resolve per role from nmg-providers.json; zero browser automation."""
+    text = _text()
+    flow = _flow(text)
+    assert "Resolve the provider" in flow
+    assert "python -m nmg_game_dev.providers resolve" in flow
+    assert "per-request substitution" in flow
+    assert "without modifying `nmg-providers.json`" in flow
+    assert "gemini.google.com" in text  # explicitly says there is no automation of it
+    assert "wake-antigravity-browser.sh" not in text
+    assert "browser subagent" not in text.lower()
+    assert "webview_browser" not in text
+
+
 def test_flow_takes_one_take_then_downloads_and_imports() -> None:
-    """AC6: one take on every call, then the download and import_audio step, in that order."""
+    """AC6: one take on every call, then the save and import_audio step, in that order."""
     flow = _flow(_text())
     one_take = flow.index("generations_count: 1")
-    download = flow.index("Download and import")
+    download = flow.index("Save and import")
     assert one_take < download
     assert "import_audio" in flow[download:]
     assert "PascalCase" in flow[download:]
@@ -121,10 +143,10 @@ def test_failure_modes_cover_the_denial_and_the_missing_brief() -> None:
 
 
 def test_import_step_reports_refresh_warning_and_says_the_sound_is_still_imported() -> None:
-    """#302 AC4 / FR6: step 7 reports refresh_warning, and the sound stays imported."""
+    """#302 AC4 / FR6: step 8 reports refresh_warning, and the sound stays imported."""
     text = _text()
     flow = _flow(text)
-    step = flow[flow.index("7. **Download and import.**") :]
+    step = flow[flow.index("8. **Save and import.**") :]
     assert "refresh_warning" in step
     assert "remediation" in step
     assert "still imported" in step
@@ -135,8 +157,8 @@ def test_import_step_reports_refresh_warning_and_says_the_sound_is_still_importe
 
 
 def _one_take_step(text: str) -> str:
-    start = text.index("5. **One take.**")
-    end = text.index("6. **Generate and wait.**")
+    start = text.index("6. **One take.**")
+    end = text.index("7. **Generate and wait.**")
     return text[start:end]
 
 
