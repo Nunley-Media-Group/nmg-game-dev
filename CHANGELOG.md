@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-30
+
+### Features
+
+- Removed Lyria 4 music and Gemini speech generation options so all generated music, sound effects, and voice audio use ElevenLabs while keeping Nano Banana for textures and 2D art. (#376)
+
 ## [0.65.0] - 2026-12-30
 
 ### Features

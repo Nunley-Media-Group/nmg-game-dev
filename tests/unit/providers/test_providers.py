@@ -11,6 +11,7 @@ from nmg_game_dev.onboard import run_onboard
 from nmg_game_dev.onboard.__main__ import main as onboard_main
 from nmg_game_dev.onboard.commands import HostFacts
 from nmg_game_dev.providers import (
+    ALLOWED_OPTIONS,
     ALLOWED_PROVIDERS,
     DEFAULT_OPTIONS,
     DEFAULT_PROVIDERS,
@@ -62,13 +63,20 @@ def test_missing_files_return_builtin_defaults(tmp_path: Path) -> None:
     assert config.options == DEFAULT_OPTIONS
     assert config.sources == ()
     assert config.as_json()["allowed"] == {k: list(v) for k, v in ALLOWED_PROVIDERS.items()}
+    for role in ("music", "sfx", "speech"):
+        assert ALLOWED_PROVIDERS[role] == ("elevenlabs", "none")
+        assert DEFAULT_PROVIDERS[role] == "elevenlabs"
+    assert "lyria" not in ALLOWED_OPTIONS
+    assert "gemini-tts" not in ALLOWED_OPTIONS
+    assert "lyria" not in DEFAULT_OPTIONS
+    assert "gemini-tts" not in DEFAULT_OPTIONS
 
 
 def test_layering_merges_project_and_local_overrides(tmp_path: Path) -> None:
     save_providers(
         tmp_path / "nmg-providers.json",
-        defaults={"textures": "nano-banana", "music": "lyria", "speech": "gemini-tts"},
-        options={"nano-banana": {"mode": "antigravity"}, "lyria": {"model": "lyria-4"}},
+        defaults={"textures": "nano-banana", "music": "none", "speech": "none"},
+        options={"nano-banana": {"mode": "antigravity"}},
     )
     (tmp_path / "nmg-providers.local.json").write_text(
         json.dumps(
@@ -77,11 +85,6 @@ def test_layering_merges_project_and_local_overrides(tmp_path: Path) -> None:
                 "options": {
                     "local-mflux": {"model": "z-image-turbo"},
                     "nano-banana": {"mode": "gemini-api"},
-                    "gemini-tts": {
-                        "model": "gemini-3.8-flash-lite-tts",
-                        "voice": "Kore",
-                        "style": "warm narrator",
-                    },
                 },
             }
         ),
@@ -90,17 +93,11 @@ def test_layering_merges_project_and_local_overrides(tmp_path: Path) -> None:
     config = load_providers(tmp_path)
     assert config.defaults["textures"] == "nano-banana"
     assert config.defaults["music"] == "elevenlabs"
-    assert config.defaults["speech"] == "gemini-tts"
+    assert config.defaults["speech"] == "none"
     assert config.defaults["art_2d"] == "local-mflux"
     assert config.options == {
         "local-mflux": {"model": "z-image-turbo"},
         "nano-banana": {"mode": "gemini-api"},
-        "lyria": {"model": "lyria-4"},
-        "gemini-tts": {
-            "model": "gemini-3.8-flash-lite-tts",
-            "voice": "Kore",
-            "style": "warm narrator",
-        },
     }
     assert config.sources == ("nmg-providers.json", "nmg-providers.local.json")
 
@@ -121,7 +118,7 @@ def test_save_providers_writes_sorted_indented_json_with_trailing_newline(tmp_pa
 def test_resolve_provider_override_does_not_mutate_files(tmp_path: Path) -> None:
     project_file = tmp_path / "nmg-providers.json"
     local_file = tmp_path / "nmg-providers.local.json"
-    save_providers(project_file, defaults={"music": "lyria"})
+    save_providers(project_file, defaults={"music": "none"})
     local_file.write_text(
         json.dumps({"options": {"nano-banana": {"mode": "gemini-api"}}}), encoding="utf-8"
     )
@@ -130,7 +127,7 @@ def test_resolve_provider_override_does_not_mutate_files(tmp_path: Path) -> None
 
     resolved = resolve_provider("music", override="elevenlabs", project_root=tmp_path)
     assert resolved.provider == "elevenlabs"
-    assert resolved.default == "lyria"
+    assert resolved.default == "none"
     assert resolved.overridden is True
     assert resolved.source == "override"
     assert project_file.read_bytes() == before_project
@@ -144,7 +141,7 @@ def test_resolve_provider_override_does_not_mutate_files(tmp_path: Path) -> None
         ("nmg-providers.local.json", "[]", "providers.config_invalid"),
         (
             "nmg-providers.json",
-            json.dumps({"defaults": {"music": "lyria"}}),
+            json.dumps({"defaults": {"music": "none"}}),
             "providers.config_invalid",
         ),
         (
@@ -179,27 +176,32 @@ def test_resolve_provider_override_does_not_mutate_files(tmp_path: Path) -> None
         ),
         (
             "nmg-providers.json",
+            json.dumps({"version": 1, "defaults": {"music": "lyria"}}),
+            "providers.unknown_provider",
+        ),
+        (
+            "nmg-providers.json",
+            json.dumps({"version": 1, "defaults": {"speech": "gemini-tts"}}),
+            "providers.unknown_provider",
+        ),
+        (
+            "nmg-providers.json",
             json.dumps({"version": 1, "options": {"meshy": {"tier": "pro"}}}),
             "providers.config_invalid",
         ),
         (
             "nmg-providers.local.json",
-            json.dumps({"options": {"lyria": {"surface": "gemini"}}}),
+            json.dumps({"options": {"lyria": {"model": "lyria-4"}}}),
             "providers.config_invalid",
         ),
         (
             "nmg-providers.json",
-            json.dumps({"version": 1, "options": {"lyria": {"model": "lyria-99"}}}),
+            json.dumps({"version": 1, "options": {"gemini-tts": {"voice": "Kore"}}}),
             "providers.config_invalid",
         ),
         (
             "nmg-providers.json",
             json.dumps({"version": 1, "options": {"nano-banana": {"mode": "browser"}}}),
-            "providers.config_invalid",
-        ),
-        (
-            "nmg-providers.json",
-            json.dumps({"version": 1, "options": {"gemini-tts": {"voice": "   "}}}),
             "providers.config_invalid",
         ),
     ],
@@ -223,16 +225,19 @@ def test_resolve_rejects_unknown_role_and_disallowed_override(tmp_path: Path) ->
         resolve_provider("video", project_root=tmp_path)
     assert bad_role.value.code == "providers.unknown_role"
 
-    with pytest.raises(ProviderError) as bad_provider:
-        resolve_provider("sfx", override="lyria", project_root=tmp_path)
-    assert bad_provider.value.code == "providers.unknown_provider"
+    for role, provider in (("sfx", "lyria"), ("music", "lyria"), ("speech", "gemini-tts")):
+        with pytest.raises(ProviderError) as bad_provider:
+            resolve_provider(role, override=provider, project_root=tmp_path)
+        assert bad_provider.value.code == "providers.unknown_provider"
+        assert "elevenlabs" in bad_provider.value.remediation
+        assert "none" in bad_provider.value.remediation
 
 
 def test_cli_show_resolve_and_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    save_providers(tmp_path / "nmg-providers.json", defaults={"music": "lyria"})
+    save_providers(tmp_path / "nmg-providers.json", defaults={"music": "none"})
     assert providers_main(["show", "--project", str(tmp_path)]) == 0
     shown = json.loads(capsys.readouterr().out)
-    assert shown["defaults"]["music"] == "lyria"
+    assert shown["defaults"]["music"] == "none"
 
     assert (
         providers_main(
@@ -295,7 +300,7 @@ def test_onboard_preserves_existing_providers_unless_flag_passed(tmp_path: Path)
     providers_path = consumer / "nmg-providers.json"
     save_providers(
         providers_path,
-        defaults={"textures": "procedural", "models_3d": "meshy", "music": "lyria"},
+        defaults={"textures": "procedural", "models_3d": "meshy", "music": "elevenlabs"},
         options={"nano-banana": {"mode": "antigravity"}},
     )
     before = providers_path.read_bytes()

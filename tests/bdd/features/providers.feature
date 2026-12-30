@@ -14,7 +14,7 @@ Feature: Project provider routing configuration (nmg-providers.json)
 
   @AC2
   Scenario: Per-request provider override never mutates config files
-    Given a consumer project whose effective music default is "lyria"
+    Given a consumer project whose effective music default is "none"
     When role "music" is resolved with override "elevenlabs"
     Then the resolved provider is "elevenlabs" with overridden true
     And neither provider config file is modified
@@ -22,6 +22,12 @@ Feature: Project provider routing configuration (nmg-providers.json)
   @AC3
   Scenario: Invalid provider config fails with structured remediation
     Given a consumer project with an invalid provider mapping in nmg-providers.json
+    When the provider config is loaded
+    Then it fails with code "providers.unknown_provider" and names the offending field and valid choices
+
+  @AC3
+  Scenario: Legacy Gemini audio providers fail fast with remediation
+    Given a consumer project with legacy "lyria" and "gemini-tts" audio config
     When the provider config is loaded
     Then it fails with code "providers.unknown_provider" and names the offending field and valid choices
 

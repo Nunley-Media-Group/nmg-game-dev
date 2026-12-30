@@ -51,7 +51,7 @@ def _project_with_both_files(ctx: dict[str, Any]) -> None:
     root.mkdir()
     save_providers(
         root / "nmg-providers.json",
-        defaults={"textures": "nano-banana", "music": "lyria", "speech": "gemini-tts"},
+        defaults={"textures": "nano-banana", "music": "none", "speech": "none"},
         options={"nano-banana": {"mode": "antigravity"}},
     )
     (root / "nmg-providers.local.json").write_text(
@@ -60,7 +60,6 @@ def _project_with_both_files(ctx: dict[str, Any]) -> None:
                 "defaults": {"music": "elevenlabs"},
                 "options": {
                     "nano-banana": {"mode": "gemini-api"},
-                    "gemini-tts": {"voice": "Kore"},
                 },
             }
         ),
@@ -85,11 +84,13 @@ def _assert_merged(ctx: dict[str, Any]) -> None:
     for payload in (ctx["cli_config"], ctx["mcp_config"]):
         assert payload["defaults"]["textures"] == "nano-banana"
         assert payload["defaults"]["music"] == "elevenlabs"
-        assert payload["defaults"]["speech"] == "gemini-tts"
+        assert payload["defaults"]["speech"] == "none"
         assert payload["options"]["nano-banana"]["mode"] == "gemini-api"
-        assert payload["options"]["gemini-tts"]["voice"] == "Kore"
+        assert "lyria" not in payload["options"]
+        assert "gemini-tts" not in payload["options"]
         assert payload["allowed"]["models_3d"] == ["blender", "meshy"]
-        assert "gemini-tts" in payload["allowed"]["speech"]
+        for role in ("music", "sfx", "speech"):
+            assert payload["allowed"][role] == ["elevenlabs", "none"]
         assert payload["sources"] == ["nmg-providers.json", "nmg-providers.local.json"]
 
 
@@ -139,6 +140,16 @@ def _invalid_project_file(ctx: dict[str, Any]) -> None:
     )
 
 
+@given('a consumer project with legacy "lyria" and "gemini-tts" audio config')
+def _legacy_gemini_audio_config(ctx: dict[str, Any]) -> None:
+    root: Path = ctx["consumer"]
+    root.mkdir()
+    (root / "nmg-providers.json").write_text(
+        json.dumps({"version": 1, "defaults": {"music": "lyria", "speech": "gemini-tts"}}),
+        encoding="utf-8",
+    )
+
+
 @when("the provider config is loaded")
 def _try_load(ctx: dict[str, Any]) -> None:
     try:
@@ -152,7 +163,9 @@ def _assert_provider_error(ctx: dict[str, Any], code: str) -> None:
     err: ProviderError = ctx["error"]
     assert err.code == code
     assert "defaults.music" in err.message
-    assert "lyria" in err.remediation and "elevenlabs" in err.remediation
+    assert "elevenlabs" in err.remediation and "none" in err.remediation
+    assert "lyria" not in err.remediation
+    assert "gemini-tts" not in err.remediation
 
 
 @given("a fresh consumer project on a non-Apple host with little free disk")
