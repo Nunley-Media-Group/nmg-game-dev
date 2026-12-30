@@ -25,5 +25,6 @@ dist/
 
 # Godot downloaded by scripts/run-godot-tests.sh (gate-godot-headless)
 .cache/godot/
+.cache/blender-pytest*/
 
 .nmg-sdlc/

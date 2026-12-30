@@ -448,6 +448,7 @@ def _mcp_flow(ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
 
     shim = types.SimpleNamespace(Popen=inline_popen, DEVNULL=subprocess.DEVNULL)
     monkeypatch.setattr(jobs, "subprocess", shim)
+    monkeypatch.setattr(jobs, "probe", lambda: APPLE_SILICON_32GB)
     server = _load_server()
     started = server.generate_textures(
         prompt="burlap", backend="both", seeds=[5], resolution=256, name="burlap"

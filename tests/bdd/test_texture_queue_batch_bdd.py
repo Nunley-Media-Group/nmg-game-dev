@@ -143,9 +143,9 @@ def _extra_floors(ctx: dict[str, Any]) -> None:
     assert not any("==" in entry for entry in ctx["extra"])
 
 
-@then("the texture-gen server still depends on nmg-game-dev[texture-ai]")
+@then("the texture-gen server depends on nmg-game-dev[gemini]")
 def _server_pin(ctx: dict[str, Any]) -> None:
-    assert "nmg-game-dev[texture-ai]" in ctx["server"]["project"]["dependencies"]
+    assert "nmg-game-dev[gemini]" in ctx["server"]["project"]["dependencies"]
 
 
 # --- SCN002 ------------------------------

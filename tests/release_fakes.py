@@ -7,6 +7,7 @@ default app bundle. ``run_gate`` runs the gate from the repo root with the calle
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -18,14 +19,19 @@ GATE: Final[Path] = REPO_ROOT / "scripts" / "run-blender-tests.sh"
 
 def resolved_blender() -> str | None:
     """Return the Blender binary the gate would run, or None when none resolves."""
-    candidates = []
-    if os.environ.get("BLENDER_BIN"):
-        candidates.append(Path(os.environ["BLENDER_BIN"]))
-    app = Path(os.environ.get("BLENDER_APP", "/Applications/Blender.app"))
-    candidates.append(app / "Contents" / "MacOS" / "Blender")
-    for candidate in candidates:
-        if os.access(candidate, os.X_OK):
-            return str(candidate)
+    blender_bin = os.environ.get("BLENDER_BIN", "")
+    if blender_bin and os.access(blender_bin, os.X_OK):
+        return blender_bin
+    blender_app = os.environ.get("BLENDER_APP", "")
+    if blender_app:
+        candidate = Path(blender_app) / "Contents" / "MacOS" / "Blender"
+        return str(candidate) if os.access(candidate, os.X_OK) else None
+    default_bin = Path("/Applications/Blender.app") / "Contents" / "MacOS" / "Blender"
+    if os.access(default_bin, os.X_OK):
+        return str(default_bin)
+    on_path = shutil.which("blender")
+    if on_path and os.access(on_path, os.X_OK):
+        return on_path
     return None
 
 

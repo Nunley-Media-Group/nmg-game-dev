@@ -3,10 +3,14 @@ AC15)."""
 
 from __future__ import annotations
 
+import os
+import platform
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from nmg_game_dev.texture import hardware
 from nmg_game_dev.texture.errors import TextureGenError
 from nmg_game_dev.texture.hardware import (
     DEFAULT_RESERVE_GB,
@@ -30,7 +34,35 @@ def test_x86_linux_is_unsupported(models: Path) -> None:
     with pytest.raises(TextureGenError) as caught:
         require_available(ZIMAGE, INTEL_LINUX, models, DEFAULT_RESERVE_GB)
     assert caught.value.code == "texture.unsupported_platform"
-    assert caught.value.remediation
+    assert "nano-banana" in caught.value.remediation
+    assert "Nano Banana" in caught.value.remediation
+
+
+def test_total_ram_gb_uses_sysconf_on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+
+    def fake_sysconf(name: str) -> int:
+        if name == "SC_PAGE_SIZE":
+            return 4096
+        if name == "SC_PHYS_PAGES":
+            return 16 * 2**18  # 16 GiB in 4 KiB pages
+        raise ValueError(name)
+
+    monkeypatch.setattr(os, "sysconf", fake_sysconf, raising=False)
+    assert hardware._total_ram_gb() == pytest.approx(16.0)
+
+
+def test_total_ram_gb_uses_sysctl_on_darwin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platform, "system", lambda: "Darwin")
+    calls: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{32 * 2**30}\n", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    assert hardware._total_ram_gb() == pytest.approx(32.0)
+    assert calls == [["sysctl", "-n", "hw.memsize"]]
 
 
 def test_sixteen_gb_mac_has_insufficient_memory(models: Path) -> None:

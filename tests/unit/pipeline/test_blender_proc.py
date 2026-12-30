@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -150,3 +151,49 @@ def test_settings_local_uses_cwd_when_project_env_unset(
     monkeypatch.chdir(project)
 
     assert blender_proc.resolve_blender() == app_bin
+
+
+def test_blender_subprocess_env_strips_virtualenv_on_linux(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv_dir = tmp_path / "my venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    keep_dir = tmp_path / "keep"
+    keep_dir.mkdir()
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    cleaned = blender_proc.blender_subprocess_env(
+        {
+            "VIRTUAL_ENV": str(venv_dir),
+            "PYTHONHOME": str(venv_dir),
+            "PYTHONPATH": str(tmp_path),
+            "PATH": f"{venv_bin}:{keep_dir}:/usr/bin",
+            "KEEP": "1",
+        }
+    )
+
+    assert "VIRTUAL_ENV" not in cleaned
+    assert "PYTHONHOME" not in cleaned
+    assert "PYTHONPATH" not in cleaned
+    assert cleaned["PATH"] == f"{keep_dir}:/usr/bin"
+    assert cleaned["KEEP"] == "1"
+
+
+def test_blender_subprocess_env_preserves_env_on_darwin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv_dir = tmp_path / "venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    original = {
+        "VIRTUAL_ENV": str(venv_dir),
+        "PYTHONHOME": str(venv_dir),
+        "PYTHONPATH": str(tmp_path),
+        "PATH": f"{venv_bin}:/usr/bin",
+    }
+
+    assert blender_proc.blender_subprocess_env(original) == original

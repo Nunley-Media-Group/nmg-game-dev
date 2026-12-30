@@ -32,4 +32,4 @@ def test_texture_ai_extra_declares_the_same_floors_and_no_exact_pin() -> None:
 def test_texture_gen_server_dependency_on_the_root_is_unchanged() -> None:
     server = REPO / "mcp-servers" / "texture-gen" / "pyproject.toml"
     deps: list[str] = _load(server)["project"]["dependencies"]
-    assert deps == ["mcp==1.30.0", "nmg-game-dev[texture-ai]"]
+    assert deps == ["mcp==1.30.0", "nmg-game-dev[gemini]"]
