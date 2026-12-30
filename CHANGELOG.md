@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-30
+
+### Features
+
+- Added full Linux support for Blender and Godot projects and updated texture and audio helpers to use Nano Banana and Gemini without requiring local Apple Silicon models, while keeping full macOS compatibility. (#374)
+
 ## [0.64.1] - 2026-12-20
 
 ### Bug Fixes
