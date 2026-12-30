@@ -23,10 +23,6 @@ GUARDED_NODE_TYPES: tuple[str, ...] = tuple(runpy.run_path(str(HOOK))["AUDIO_NOD
 REQUIRED_PHRASES = [
     "nmg-providers.json",
     "get_provider_config",
-    "lyria-4",
-    "gemini-3.8-flash-tts",
-    "generate_gemini_music",
-    "generate_gemini_speech",
     "creative_get_model_schema",
     "instrumental",
     "lyrics",
@@ -36,6 +32,15 @@ REQUIRED_PHRASES = [
     "import_audio",
     "Add no genre, instrument, mood, or vocal element",
     "name ending in `Loop`",
+]
+
+FORBIDDEN_PHRASES = [
+    "lyria-4",
+    "gemini-3.8-flash-tts",
+    "gemini-tts",
+    "generate_gemini_music",
+    "generate_gemini_speech",
+    "gemini-audio.md",
 ]
 
 
@@ -66,11 +71,11 @@ def test_frontmatter_declares_the_fr1_contract() -> None:
     # A colon followed by a space ends a YAML plain scalar, so the frontmatter would not parse.
     assert ": " not in description
     assert "ElevenLabs" in description
-    assert "Lyria" in description
-    assert "Gemini" in description
     assert "sound effect" in description
     assert "music" in description
     assert "speech" in description
+    assert "Lyria" not in description
+    assert "Gemini" not in description
     assert fields["required_mcp"] == "[finalize]"
     assert fields["required_env"] == "[]"
     assert fields["unattended_safe"] == "true"
@@ -81,6 +86,8 @@ def test_body_carries_the_required_rules() -> None:
     text = _text()
     for phrase in REQUIRED_PHRASES:
         assert phrase in text, f"SKILL.md does not contain {phrase!r}"
+    for phrase in FORBIDDEN_PHRASES:
+        assert phrase not in text, f"SKILL.md must not contain {phrase!r}"
 
 
 def test_flow_reads_the_schema_before_generating() -> None:

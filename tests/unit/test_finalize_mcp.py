@@ -19,8 +19,6 @@ from nmg_game_dev.audio.__main__ import main as audio_main
 from nmg_game_dev.finalize import (
     FinalizeService,
     finalize_asset,
-    generate_gemini_music,
-    generate_gemini_speech,
     get_finalize_job,
     get_provider_config,
     import_audio,
@@ -497,12 +495,16 @@ def test_tools_json_lists_refresh_audio_table_with_an_optional_project() -> None
 
 def test_get_provider_config_returns_defaults_and_merged_overrides(tmp_path: Path) -> None:
     """#340 AC1: get_provider_config merges nmg-providers.json and nmg-providers.local.json."""
-    assert get_provider_config(str(tmp_path))["defaults"]["textures"] == "local-mflux"
+    defaults = get_provider_config(str(tmp_path))
+    assert defaults["defaults"]["textures"] == "local-mflux"
+    assert defaults["allowed"]["music"] == ["elevenlabs", "none"]
+    assert defaults["allowed"]["sfx"] == ["elevenlabs", "none"]
+    assert defaults["allowed"]["speech"] == ["elevenlabs", "none"]
     (tmp_path / "nmg-providers.json").write_text(
         json.dumps(
             {
                 "version": 1,
-                "defaults": {"textures": "nano-banana", "music": "lyria", "speech": "gemini-tts"},
+                "defaults": {"textures": "nano-banana", "music": "none", "speech": "none"},
                 "options": {"nano-banana": {"mode": "antigravity"}},
             }
         ),
@@ -514,7 +516,7 @@ def test_get_provider_config_returns_defaults_and_merged_overrides(tmp_path: Pat
                 "defaults": {"music": "elevenlabs"},
                 "options": {
                     "nano-banana": {"mode": "gemini-api"},
-                    "gemini-tts": {"model": "gemini-3.8-flash-lite-tts", "voice": "Kore"},
+                    "local-mflux": {"model": "z-image-turbo"},
                 },
             }
         ),
@@ -523,9 +525,9 @@ def test_get_provider_config_returns_defaults_and_merged_overrides(tmp_path: Pat
     merged = get_provider_config(str(tmp_path))
     assert merged["defaults"]["textures"] == "nano-banana"
     assert merged["defaults"]["music"] == "elevenlabs"
-    assert merged["defaults"]["speech"] == "gemini-tts"
+    assert merged["defaults"]["speech"] == "none"
     assert merged["options"]["nano-banana"]["mode"] == "gemini-api"
-    assert merged["options"]["gemini-tts"]["voice"] == "Kore"
+    assert merged["options"]["local-mflux"]["model"] == "z-image-turbo"
     assert merged["sources"] == ["nmg-providers.json", "nmg-providers.local.json"]
 
 
@@ -547,62 +549,23 @@ def test_tools_json_lists_get_provider_config_with_optional_project() -> None:
     assert schema["required"] == []
 
 
-def test_generate_gemini_audio_mcp_wrappers_and_tools_json(tmp_path: Path) -> None:
-    from types import SimpleNamespace
+def test_gemini_audio_tools_are_removed_from_finalize_and_tools_json() -> None:
+    import nmg_game_dev.finalize as finalize_pkg
 
-    wav_bytes = b"RIFF\x24\x00\x00\x00WAVEfmt "
-    music_client = SimpleNamespace(
-        interactions=SimpleNamespace(
-            create=lambda **_kw: SimpleNamespace(
-                outputs=[SimpleNamespace(data=wav_bytes, mime_type="audio/wav")]
-            )
-        )
-    )
-    music = generate_gemini_music(
-        "Forest flute",
-        output=str(tmp_path / "Forest.wav"),
-        project=str(tmp_path),
-        env={"GEMINI_API_KEY": "mcp-key"},
-        client=music_client,
-    )
-    assert music["provider"] == "lyria"
-    assert music["generations_count"] == 1
-
-    speech_client = SimpleNamespace(
-        models=SimpleNamespace(
-            generate_content=lambda **_kw: SimpleNamespace(
-                candidates=[
-                    SimpleNamespace(
-                        content=SimpleNamespace(
-                            parts=[
-                                SimpleNamespace(
-                                    inline_data=SimpleNamespace(
-                                        data=wav_bytes, mime_type="audio/wav"
-                                    )
-                                )
-                            ]
-                        )
-                    )
-                ]
-            )
-        )
-    )
-    speech = generate_gemini_speech(
-        "Hello <laugh>",
-        voice="Kore",
-        output=str(tmp_path / "Greeting.wav"),
-        project=str(tmp_path),
-        env={"GEMINI_API_KEY": "mcp-key"},
-        client=speech_client,
-    )
-    assert speech["provider"] == "gemini-tts"
-    assert speech["voice"] == "Kore"
-
-    missing = generate_gemini_music("No key", project=str(tmp_path), env={})
-    assert missing["error"]["code"] == "gemini.api_key_missing"
+    for name in ("generate_gemini_music", "generate_gemini_speech"):
+        assert not hasattr(finalize_pkg, name)
+        assert name not in finalize_pkg.__all__
 
     tools = {
         tool["name"]: tool for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8"))["tools"]
     }
-    assert tools["generate_gemini_music"]["inputSchema"]["required"] == ["prompt"]
-    assert tools["generate_gemini_speech"]["inputSchema"]["required"] == ["text"]
+    assert "generate_gemini_music" not in tools
+    assert "generate_gemini_speech" not in tools
+    assert "get_provider_config" in tools
+    assert "import_audio" in tools
+
+    server_src = (
+        REPO_ROOT / "mcp-servers" / "finalize" / "src" / "finalize_mcp" / "server.py"
+    ).read_text(encoding="utf-8")
+    assert "generate_gemini_music" not in server_src
+    assert "generate_gemini_speech" not in server_src
