@@ -197,3 +197,46 @@ def test_blender_subprocess_env_preserves_env_on_darwin(
     }
 
     assert blender_proc.blender_subprocess_env(original) == original
+
+
+def test_runners_pass_cleaned_env_to_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    fake_blender = _make_exec(tmp_path / "blender")
+    sentinel = {"CLEANED": "yes"}
+    monkeypatch.setattr(blender_proc, "blender_subprocess_env", lambda: sentinel)
+    monkeypatch.setattr(contract_blender, "blender_subprocess_env", lambda: sentinel)
+
+    seen_run_envs: list[object] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen_run_envs.append(kwargs.get("env"))
+        if "--job-dir" in cmd:
+            job = Path(cmd[cmd.index("--job-dir") + 1])
+            (job / "hash.json").write_text('{"hash": "abc"}', encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    class _FakePopen:
+        def __init__(self, cmd: list[str], **kwargs: object) -> None:
+            seen_run_envs.append(kwargs.get("env"))
+            job = Path(cmd[cmd.index("--job-dir") + 1])
+            (job / "validate.json").write_text('{"ok": true}', encoding="utf-8")
+            self.stdout: list[str] = []
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "Popen", _FakePopen)
+    entry = tmp_path / "contract_entry.py"
+    entry.write_text("# stub\n", encoding="utf-8")
+    monkeypatch.setattr(contract_blender, "ENTRY_SCRIPT", entry)
+
+    runner = blender_proc.SubprocessStepRunner(fake_blender)
+    assert runner.run_step("validate", job_dir=tmp_path, in_blend=None) == {"ok": True}
+    assert runner.hash(job_dir=tmp_path, in_blend=tmp_path / "in.blend") == "abc"
+    contract_blender.run_blender(fake_blender, "validate", [], factory_startup=False)
+
+    assert seen_run_envs == [sentinel, sentinel, sentinel]

@@ -52,12 +52,12 @@ def test_real_directory_at_link_path_is_drift_until_refresh(tmp_path: Path) -> N
 
 def test_default_extensions_dir_on_linux_picks_newest_version(tmp_path: Path) -> None:
     xdg = tmp_path / "xdg"
-    (xdg / "blender" / "5.2").mkdir(parents=True)
-    (xdg / "blender" / "5.3").mkdir(parents=True)
+    (xdg / "blender" / "5.9").mkdir(parents=True)
+    (xdg / "blender" / "5.10").mkdir(parents=True)
     (xdg / "blender" / "not-a-version").mkdir(parents=True)
     assert (
         default_extensions_dir({"XDG_CONFIG_HOME": str(xdg)}, system="Linux", home=tmp_path)
-        == xdg / "blender" / "5.3" / "extensions" / "user_default"
+        == xdg / "blender" / "5.10" / "extensions" / "user_default"
     )
 
 
@@ -69,14 +69,10 @@ def test_default_extensions_dir_on_linux_falls_back_to_5_2(tmp_path: Path) -> No
 
 
 def test_default_extensions_dir_on_darwin(tmp_path: Path) -> None:
-    (tmp_path / "Library" / "Application Support" / "Blender" / "5.2").mkdir(parents=True)
+    base = tmp_path / "Library" / "Application Support" / "Blender"
+    (base / "5.2").mkdir(parents=True)
+    (base / "5.3").mkdir(parents=True)
     assert (
         default_extensions_dir({}, system="Darwin", home=tmp_path)
-        == tmp_path
-        / "Library"
-        / "Application Support"
-        / "Blender"
-        / "5.2"
-        / "extensions"
-        / "user_default"
+        == base / "5.3" / "extensions" / "user_default"
     )

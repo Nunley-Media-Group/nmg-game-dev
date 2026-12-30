@@ -222,6 +222,40 @@ def test_gate_strips_linux_virtualenv_from_blender_env(tmp_path: Path) -> None:
     assert str(keep_dir) in path_entries
 
 
+def test_gate_preserves_env_on_darwin(tmp_path: Path) -> None:
+    fake_uname_dir = tmp_path / "sysbin"
+    fake_uname_dir.mkdir()
+    fake_uname = fake_uname_dir / "uname"
+    fake_uname.write_text("#!/bin/sh\necho Darwin\n", encoding="utf-8")
+    fake_uname.chmod(0o755)
+    venv_dir = tmp_path / "venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    env_log = tmp_path / "env.txt"
+    shim = tmp_path / "blender-env"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'printf \'VENV=%s\\nPATH=%s\\n\' "${VIRTUAL_ENV-UNSET}" "$PATH" > "$NMG_ENV_LOG"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+
+    result = run_gate(
+        {
+            "BLENDER_BIN": str(shim),
+            "VIRTUAL_ENV": str(venv_dir),
+            "PATH": f"{fake_uname_dir}:{venv_bin}:/usr/bin:/bin",
+            "NMG_ENV_LOG": str(env_log),
+        }
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = dict(line.split("=", 1) for line in env_log.read_text(encoding="utf-8").splitlines())
+    assert lines["VENV"] == str(venv_dir)
+    assert str(venv_bin) in lines["PATH"].split(":")
+
+
 def test_gate_runs_blender_with_a_per_run_user_scripts_directory_not_the_callers(
     tmp_path: Path,
 ) -> None:

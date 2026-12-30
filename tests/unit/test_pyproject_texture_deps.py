@@ -29,7 +29,14 @@ def test_texture_ai_extra_declares_the_same_floors_and_no_exact_pin() -> None:
     assert not any("==" in entry for entry in extra)
 
 
-def test_texture_gen_server_dependency_on_the_root_is_unchanged() -> None:
-    server = REPO / "mcp-servers" / "texture-gen" / "pyproject.toml"
-    deps: list[str] = _load(server)["project"]["dependencies"]
-    assert deps == ["mcp==1.30.0", "nmg-game-dev[gemini]"]
+def test_mcp_servers_depend_on_gemini_extra() -> None:
+    texture_server = REPO / "mcp-servers" / "texture-gen" / "pyproject.toml"
+    finalize_server = REPO / "mcp-servers" / "finalize" / "pyproject.toml"
+    assert _load(texture_server)["project"]["dependencies"] == [
+        "mcp==1.30.0",
+        "nmg-game-dev[gemini]",
+    ]
+    assert _load(finalize_server)["project"]["dependencies"] == [
+        "mcp>=1.2,<2",
+        "nmg-game-dev[gemini]",
+    ]

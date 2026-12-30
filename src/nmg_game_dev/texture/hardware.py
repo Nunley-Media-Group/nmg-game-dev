@@ -64,6 +64,7 @@ def _total_ram_gb() -> float:
                 return (page_size * phys_pages) / 2**30
         except (OSError, ValueError, AttributeError):
             pass
+        return 0.0
     try:
         out = subprocess.run(
             ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True
