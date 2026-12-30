@@ -8,6 +8,8 @@ tmp_path suite; they skip only when no Blender resolves (see tests/release_fakes
 
 from __future__ import annotations
 
+import os
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -118,6 +120,140 @@ def test_gate_defaults_the_target_to_tests_blender(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert argv_log.read_text(encoding="utf-8").splitlines()[-1] == "tests/blender"
+
+
+def test_gate_falls_back_to_blender_on_path_when_env_unset(tmp_path: Path) -> None:
+    script_copy = tmp_path / "run-blender-tests.sh"
+    script_copy.write_text(
+        (REPO_ROOT / "scripts" / "run-blender-tests.sh")
+        .read_text(encoding="utf-8")
+        .replace("/Applications/Blender.app", str(tmp_path / "NoSuch.app")),
+        encoding="utf-8",
+    )
+    script_copy.chmod(0o755)
+    path_dir = tmp_path / "bin"
+    path_dir.mkdir()
+    blender_shim = path_dir / "blender"
+    blender_shim.write_text(_SHIM, encoding="utf-8")
+    blender_shim.chmod(0o755)
+    argv_log = tmp_path / "argv.txt"
+    env = {
+        **os.environ,
+        "BLENDER_BIN": "",
+        "BLENDER_APP": "",
+        "PATH": f"{path_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "NMG_BLENDER_ARGV_LOG": str(argv_log),
+    }
+
+    result = subprocess.run(
+        [str(script_copy), "tests/unit"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert argv_log.read_text(encoding="utf-8").splitlines()[-1] == "tests/unit"
+
+
+def test_gate_explicit_missing_blender_app_does_not_fall_through_to_path(tmp_path: Path) -> None:
+    path_dir = tmp_path / "bin"
+    path_dir.mkdir()
+    blender_shim = path_dir / "blender"
+    blender_shim.write_text(_SHIM, encoding="utf-8")
+    blender_shim.chmod(0o755)
+
+    result = run_gate(
+        {
+            "BLENDER_BIN": "",
+            "BLENDER_APP": str(tmp_path / "Missing.app"),
+            "PATH": f"{path_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        },
+        "tests/unit",
+    )
+
+    assert result.returncode != 0
+    assert "Missing.app" in result.stderr
+
+
+def test_gate_strips_linux_virtualenv_from_blender_env(tmp_path: Path) -> None:
+    fake_uname_dir = tmp_path / "sysbin"
+    fake_uname_dir.mkdir()
+    fake_uname = fake_uname_dir / "uname"
+    fake_uname.write_text("#!/bin/sh\necho Linux\n", encoding="utf-8")
+    fake_uname.chmod(0o755)
+    venv_dir = tmp_path / "my venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    keep_dir = tmp_path / "keep bin"
+    keep_dir.mkdir()
+    env_log = tmp_path / "env.txt"
+    shim = tmp_path / "blender-env"
+    shim.write_text(
+        "#!/bin/sh\n"
+        "printf 'VENV=%s\\nHOME=%s\\nPYPATH=%s\\nPATH=%s\\n' "
+        '"${VIRTUAL_ENV-UNSET}" "${PYTHONHOME-UNSET}" "${PYTHONPATH-UNSET}" "$PATH" '
+        '> "$NMG_ENV_LOG"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+
+    result = run_gate(
+        {
+            "BLENDER_BIN": str(shim),
+            "VIRTUAL_ENV": str(venv_dir),
+            "PYTHONHOME": str(venv_dir),
+            "PYTHONPATH": str(tmp_path),
+            "PATH": f"{fake_uname_dir}:{venv_bin}:{keep_dir}:/usr/bin:/bin",
+            "NMG_ENV_LOG": str(env_log),
+        }
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = dict(line.split("=", 1) for line in env_log.read_text(encoding="utf-8").splitlines())
+    assert lines["VENV"] == "UNSET"
+    assert lines["HOME"] == "UNSET"
+    assert lines["PYPATH"] == "UNSET"
+    path_entries = lines["PATH"].split(":")
+    assert str(venv_bin) not in path_entries
+    assert str(keep_dir) in path_entries
+
+
+def test_gate_preserves_env_on_darwin(tmp_path: Path) -> None:
+    fake_uname_dir = tmp_path / "sysbin"
+    fake_uname_dir.mkdir()
+    fake_uname = fake_uname_dir / "uname"
+    fake_uname.write_text("#!/bin/sh\necho Darwin\n", encoding="utf-8")
+    fake_uname.chmod(0o755)
+    venv_dir = tmp_path / "venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    env_log = tmp_path / "env.txt"
+    shim = tmp_path / "blender-env"
+    shim.write_text(
+        "#!/bin/sh\n"
+        'printf \'VENV=%s\\nPATH=%s\\n\' "${VIRTUAL_ENV-UNSET}" "$PATH" > "$NMG_ENV_LOG"\n',
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+
+    result = run_gate(
+        {
+            "BLENDER_BIN": str(shim),
+            "VIRTUAL_ENV": str(venv_dir),
+            "PATH": f"{fake_uname_dir}:{venv_bin}:/usr/bin:/bin",
+            "NMG_ENV_LOG": str(env_log),
+        }
+    )
+
+    assert result.returncode == 0, result.stderr
+    lines = dict(line.split("=", 1) for line in env_log.read_text(encoding="utf-8").splitlines())
+    assert lines["VENV"] == str(venv_dir)
+    assert str(venv_bin) in lines["PATH"].split(":")
 
 
 def test_gate_runs_blender_with_a_per_run_user_scripts_directory_not_the_callers(

@@ -19,7 +19,7 @@ import pytest
 from PIL import Image as PILImage
 from pytest_bdd import given, parsers, scenario, then, when
 
-from nmg_game_dev.texture import contact_sheet, generate, hardware
+from nmg_game_dev.texture import contact_sheet, deps, generate, hardware
 from nmg_game_dev.texture.__main__ import main
 from nmg_game_dev.texture.generate import TextureRequest
 from nmg_game_dev.texture.sheet import GUTTER
@@ -38,6 +38,12 @@ SERVER_FILE = REPO / "mcp-servers" / "texture-gen" / "src" / "texture_gen_mcp" /
 TOOLS_JSON = REPO / "mcp-servers" / "texture-gen" / "tools.json"
 TILE = 192
 ROW_PITCH = contact_sheet.CELL + contact_sheet.LABEL_HEIGHT + GUTTER
+
+
+@pytest.fixture(autouse=True)
+def mflux_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Report mflux and mlx as importable so contact-sheet scenarios run on Linux CI."""
+    monkeypatch.setattr(deps, "missing_module", lambda: None)
 
 
 def _make_set(

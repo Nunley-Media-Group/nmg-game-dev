@@ -8,7 +8,7 @@ Feature: Texture generation from the plugin root, with queued and batched jobs
     When its project dependencies are read
     Then mflux>=0.24.0 and hf_transfer>=0.1.9 are listed as floors with the arm64 macOS marker
     And the texture-ai extra uses the same floors with no exact pin
-    And the texture-gen server still depends on nmg-game-dev[texture-ai]
+    And the texture-gen server depends on nmg-game-dev[gemini]
 
   @SCN002
   Scenario: Missing mlx fails fast with the plugin-root command

@@ -25,8 +25,10 @@ No Blender GUI APIs are imported here so this script runs cleanly under
 
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +41,9 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _ADDON_SRC = _REPO_ROOT / "plugins" / "nmg-game-dev-blender-addon"
 _ADDON_MODULE_ID = "nmg_game_dev_blender_addon"
+_PYTEST_CACHE = (
+    _REPO_ROOT / ".cache" / f"blender-pytest-py{sys.version_info.major}.{sys.version_info.minor}"
+)
 
 
 def _parse_target() -> str:
@@ -56,18 +61,69 @@ def _parse_target() -> str:
     return "tests/blender"
 
 
+def _is_externally_managed() -> bool:
+    """Return True when Blender's Python is PEP 668 externally managed or non-writable."""
+    ver = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    marker = Path(sys.base_prefix) / "lib" / ver / "EXTERNALLY-MANAGED"
+    if marker.exists():
+        return True
+    return not os.access(Path(sys.prefix), os.W_OK)
+
+
 def _ensure_pytest() -> None:
-    """Bootstrap pytest (+ pytest-bdd) into Blender's Python if not already available.
+    """Bootstrap pytest (+ pytest-bdd) into Blender's Python (or a local cache on PEP 668 hosts).
 
     pytest-bdd is installed even though the Blender test suite does not use it
     directly: the repo's ``pyproject.toml`` declares ``bdd_features_base_dir``
     under ``[tool.pytest.ini_options]``, and pytest rejects that key at startup
     unless the plugin defining it is importable.
     """
+    if _PYTEST_CACHE.is_dir() and str(_PYTEST_CACHE) not in sys.path:
+        sys.path.insert(0, str(_PYTEST_CACHE))
     try:
         import pytest  # noqa: F401, PLC0415
         import pytest_bdd  # noqa: F401, PLC0415
     except ImportError:
+        if _is_externally_managed():
+            print(
+                f"[_runner] pytest/pytest-bdd not found — installing into {_PYTEST_CACHE} …",
+                file=sys.stderr,
+            )
+            _PYTEST_CACHE.mkdir(parents=True, exist_ok=True)
+            uv = shutil.which("uv")
+            if uv:
+                subprocess.run(
+                    [
+                        uv,
+                        "pip",
+                        "install",
+                        "--python",
+                        sys.executable,
+                        "--target",
+                        str(_PYTEST_CACHE),
+                        "pytest",
+                        "pytest-bdd",
+                    ],
+                    check=True,
+                )
+            else:
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "pip",
+                        "install",
+                        "--target",
+                        str(_PYTEST_CACHE),
+                        "pytest",
+                        "pytest-bdd",
+                    ],
+                    check=True,
+                )
+            if str(_PYTEST_CACHE) not in sys.path:
+                sys.path.insert(0, str(_PYTEST_CACHE))
+            importlib.invalidate_caches()
+            return
         print(
             "[_runner] pytest/pytest-bdd not found — bootstrapping via ensurepip + pip …",
             file=sys.stderr,

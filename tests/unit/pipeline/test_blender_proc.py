@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -150,3 +151,92 @@ def test_settings_local_uses_cwd_when_project_env_unset(
     monkeypatch.chdir(project)
 
     assert blender_proc.resolve_blender() == app_bin
+
+
+def test_blender_subprocess_env_strips_virtualenv_on_linux(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv_dir = tmp_path / "my venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    keep_dir = tmp_path / "keep"
+    keep_dir.mkdir()
+    monkeypatch.setattr(sys, "platform", "linux")
+
+    cleaned = blender_proc.blender_subprocess_env(
+        {
+            "VIRTUAL_ENV": str(venv_dir),
+            "PYTHONHOME": str(venv_dir),
+            "PYTHONPATH": str(tmp_path),
+            "PATH": f"{venv_bin}:{keep_dir}:/usr/bin",
+            "KEEP": "1",
+        }
+    )
+
+    assert "VIRTUAL_ENV" not in cleaned
+    assert "PYTHONHOME" not in cleaned
+    assert "PYTHONPATH" not in cleaned
+    assert cleaned["PATH"] == f"{keep_dir}:/usr/bin"
+    assert cleaned["KEEP"] == "1"
+
+
+def test_blender_subprocess_env_preserves_env_on_darwin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    venv_dir = tmp_path / "venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "platform", "darwin")
+    original = {
+        "VIRTUAL_ENV": str(venv_dir),
+        "PYTHONHOME": str(venv_dir),
+        "PYTHONPATH": str(tmp_path),
+        "PATH": f"{venv_bin}:/usr/bin",
+    }
+
+    assert blender_proc.blender_subprocess_env(original) == original
+
+
+def test_runners_pass_cleaned_env_to_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    fake_blender = _make_exec(tmp_path / "blender")
+    sentinel = {"CLEANED": "yes"}
+    monkeypatch.setattr(blender_proc, "blender_subprocess_env", lambda: sentinel)
+    monkeypatch.setattr(contract_blender, "blender_subprocess_env", lambda: sentinel)
+
+    seen_run_envs: list[object] = []
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen_run_envs.append(kwargs.get("env"))
+        if "--job-dir" in cmd:
+            job = Path(cmd[cmd.index("--job-dir") + 1])
+            (job / "hash.json").write_text('{"hash": "abc"}', encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    class _FakePopen:
+        def __init__(self, cmd: list[str], **kwargs: object) -> None:
+            seen_run_envs.append(kwargs.get("env"))
+            job = Path(cmd[cmd.index("--job-dir") + 1])
+            (job / "validate.json").write_text('{"ok": true}', encoding="utf-8")
+            self.stdout: list[str] = []
+
+        def wait(self) -> int:
+            return 0
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "Popen", _FakePopen)
+    entry = tmp_path / "contract_entry.py"
+    entry.write_text("# stub\n", encoding="utf-8")
+    monkeypatch.setattr(contract_blender, "ENTRY_SCRIPT", entry)
+
+    runner = blender_proc.SubprocessStepRunner(fake_blender)
+    assert runner.run_step("validate", job_dir=tmp_path, in_blend=None) == {"ok": True}
+    assert runner.hash(job_dir=tmp_path, in_blend=tmp_path / "in.blend") == "abc"
+    contract_blender.run_blender(fake_blender, "validate", [], factory_startup=False)
+
+    assert seen_run_envs == [sentinel, sentinel, sentinel]

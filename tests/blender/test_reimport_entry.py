@@ -83,6 +83,52 @@ def test_ac2_run_isolated_launches_the_plugin_root_entry(
     assert report == {"kind": "reimport", "passed": True}
 
 
+@pytest.mark.usefixtures("absent_checkout")
+def test_run_isolated_passes_cleaned_env_on_linux_and_preserves_on_darwin(
+    reimport: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plugin_root = tmp_path / "plugin"
+    _entry_under(plugin_root)
+    monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(plugin_root))
+    venv_dir = tmp_path / "my venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    (venv_dir / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
+    keep_dir = tmp_path / "keep"
+    keep_dir.mkdir()
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv_dir))
+    monkeypatch.setenv("PYTHONHOME", str(venv_dir))
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PATH", f"{venv_bin}:{keep_dir}:/usr/bin")
+
+    seen_envs: list[dict[str, str]] = []
+
+    def capture(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen_envs.append(dict(kwargs["env"]))
+        report = Path(command[command.index("--report") + 1])
+        report.write_text(json.dumps({"kind": "reimport", "passed": True}), encoding="utf-8")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(reimport.subprocess, "run", capture)
+
+    monkeypatch.setattr(reimport.sys, "platform", "linux")
+    reimport.run_isolated(tmp_path / "Desktop", {"asset": "Crate"})
+    linux_env = seen_envs[-1]
+    assert "VIRTUAL_ENV" not in linux_env
+    assert "PYTHONHOME" not in linux_env
+    assert "PYTHONPATH" not in linux_env
+    assert str(venv_bin) not in linux_env["PATH"].split(":")
+    assert str(keep_dir) in linux_env["PATH"].split(":")
+
+    monkeypatch.setattr(reimport.sys, "platform", "darwin")
+    reimport.run_isolated(tmp_path / "Desktop", {"asset": "Crate"})
+    darwin_env = seen_envs[-1]
+    assert darwin_env["VIRTUAL_ENV"] == str(venv_dir)
+    assert str(venv_bin) in darwin_env["PATH"].split(":")
+
+
 def test_ac3_unset_plugin_root_uses_the_checkout_entry(
     reimport: Any,
     clean_environment: None,  # noqa: ARG001
