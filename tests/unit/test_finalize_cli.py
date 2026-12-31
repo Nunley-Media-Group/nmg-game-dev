@@ -660,3 +660,29 @@ def test_skip_up_to_date_parses_for_a_batch() -> None:
     )
     assert args.skip_up_to_date is True
     assert build_parser().parse_args(["all", "--collection", "Crate"]).skip_up_to_date is False
+
+
+def test_rename_only_flag_parses_and_propagates_to_request(tmp_path: Path) -> None:
+    args = build_parser().parse_args(["bake", "--collection", "Crate", "--rename-only"])
+    assert args.rename_only is True
+    assert build_parser().parse_args(["bake", "--collection", "Crate"]).rename_only is False
+
+    cache_root = tmp_path / "cache"
+    service = _inproc_service(cache_root, FakeStepRunner)
+    streams = _Streams()
+    code = _run(_argv(tmp_path, "--rename-only", command="bake"), service, streams)
+    assert code == EXIT_OK
+    req_files = list((cache_root / "jobs").rglob("request.json"))
+    assert len(req_files) == 1
+    payload = json.loads(req_files[0].read_text(encoding="utf-8"))
+    assert payload["rename_only"] is True
+    assert (
+        build_request(
+            collection="Crate",
+            category="Props",
+            asset_class="standard_prop",
+            export_root=tmp_path / "export",
+            rename_only=True,
+        ).rename_only
+        is True
+    )
