@@ -450,3 +450,10 @@ def test_resolve_effective_collision_policy_precedence_and_conflict(tmp_path: Pa
     bad_json = tmp_path / "bad.json"
     bad_json.write_text("{not json", encoding="utf-8")
     assert read_sidecar_collision_policy(bad_json) is None
+    bad_policy = tmp_path / "bad-policy.json"
+    bad_policy.write_text(json.dumps({"collision": "mesh"}), encoding="utf-8")
+    with pytest.raises(PipelineError) as bad_info:
+        read_sidecar_collision_policy(bad_policy)
+    assert bad_info.value.code == "import_godot.mismatch"
+    for allowed in ("none", "convex", "trimesh"):
+        assert allowed in bad_info.value.message

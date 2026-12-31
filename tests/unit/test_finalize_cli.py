@@ -695,6 +695,40 @@ def test_collision_flag_forwards_override_and_rejects_invalid_value(tmp_path: Pa
         .collision
         == "none"
     )
+    captured: list[FinalizeRequest] = []
+    blend = tmp_path / "Lowboy.blend"
+    blend.write_bytes(b"authored")
+
+    def _capture(request: FinalizeRequest) -> FakeStepRunner:
+        captured.append(request)
+        return FakeStepRunner(request)
+
+    service = _inproc_service(tmp_path / "cache", _capture)
+    assert (
+        main(
+            [
+                "import_godot",
+                "--collection",
+                "Lowboy",
+                "--category",
+                "Vehicles",
+                "--class",
+                "hero_prop",
+                "--blend",
+                str(blend),
+                "--export-root",
+                str(tmp_path / "game" / "assets"),
+                "--collision",
+                "none",
+            ],
+            service=service,
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+        == EXIT_OK
+    )
+    assert captured[0].collision == "none"
+
     err = StringIO()
     out = StringIO()
     code = main(

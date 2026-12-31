@@ -14,6 +14,7 @@ from typing import Final
 
 from .errors import PipelineError
 
+COLLISION_POLICIES: Final[tuple[str, ...]] = ("none", "convex", "trimesh")
 _REPO_ROOT: Final = Path(__file__).resolve().parents[3]
 DEFAULT_BUDGET_TABLE: Final = (
     _REPO_ROOT / "plugins" / "nmg-game-dev-blender-addon" / "utils" / "budgets.py"

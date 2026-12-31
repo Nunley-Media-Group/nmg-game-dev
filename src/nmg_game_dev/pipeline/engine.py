@@ -527,7 +527,7 @@ def _effective_collision_policy(request: FinalizeRequest) -> str | None:
     Precedence: request.collision > nmg-variants.json / nmg-asset.json > nmg-budgets.json > None.
     """
     if request.asset_class == "terrain":
-        return request.collision
+        return None
     from nmg_game_dev.godot.collision import (
         read_sidecar_collision_policy,
         resolve_effective_collision_policy,

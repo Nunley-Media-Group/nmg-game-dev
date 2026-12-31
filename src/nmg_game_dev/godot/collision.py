@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, cast
 
-from nmg_game_dev.pipeline._budgets import resolve_asset_collision
+from nmg_game_dev.pipeline._budgets import COLLISION_POLICIES, resolve_asset_collision
 from nmg_game_dev.pipeline.errors import PipelineError
 
 from .project import (
@@ -39,7 +39,6 @@ STATIC_BODY_CLASS: Final = "StaticBody3D"
 _IMPORTER: Final = '"scene"'
 _STAGE: Final = "import_godot"
 _PHYSICS_KEYS: Final = ("generate/physics", "physics/body_type", "physics/shape_type")
-COLLISION_POLICIES: Final[tuple[str, ...]] = ("none", "convex", "trimesh")
 _POLICY_REMEDIATION: Final = "Use one of: none, convex, trimesh."
 _COLLISION_REMEDIATION: Final = (
     "Rerun import_godot with force so the .glb.import settings are rewritten and Godot "

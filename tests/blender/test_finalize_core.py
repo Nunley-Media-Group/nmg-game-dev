@@ -262,6 +262,39 @@ def test_variants_export_and_reimport_chain_from_a_compliant_asset(
     assert desktop["passed"] is True, desktop["findings"]
 
 
+def test_export_persists_valid_collision_override_and_rejects_invalid(
+    core: Any, tmp_path: Path
+) -> None:
+    """#391 FR4 / AC4: finalize_core.steps forwards valid collision to sidecars and rejects bad."""
+    build_crate()
+    valid_req = _request(tmp_path)
+    valid_req["collision"] = "none"
+    job = _job_dir(tmp_path, valid_req)
+
+    variants = core.run_step("variants", valid_req, job)
+    _record(job, variants)
+    assert variants["ok"] is True, variants["error"]
+
+    exported = core.run_step("export", valid_req, job)
+    assert exported["ok"] is True, exported["error"]
+    variants_doc = json.loads(Path(exported["outputs"]["sidecar"]).read_text(encoding="utf-8"))
+    assert variants_doc["collision"] == "none"
+    for variant in ("Desktop", "Mobile"):
+        asset_doc = json.loads(
+            Path(exported["outputs"]["asset_sidecars"][variant]).read_text(encoding="utf-8")
+        )
+        assert asset_doc["collision"] == "none"
+
+    for bad_value in ("mesh", True):
+        bad_req = {**valid_req, "collision": bad_value}
+        bad_env = core.run_step("export", bad_req, tmp_path / "bad-job")
+        assert bad_env["ok"] is False
+        assert bad_env["error"]["code"] == "export.collision_invalid"
+        for allowed in ("none", "convex", "trimesh"):
+            assert allowed in bad_env["error"]["message"]
+            assert allowed in bad_env["error"]["remediation"]
+
+
 def test_reimport_of_the_decimated_mobile_variant_passes(core: Any, tmp_path: Path) -> None:
     build_crate()
     request = _request(tmp_path)

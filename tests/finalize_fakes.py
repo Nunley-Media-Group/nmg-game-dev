@@ -286,16 +286,16 @@ class FakeStepRunner:
             directory = folder / variant
             directory.mkdir(parents=True, exist_ok=True)
             (directory / f"{request.collection}.glb").write_bytes(f"glb {variant}".encode())
-            _write_json(
-                directory / "nmg-asset.json",
-                {
-                    "class": request.asset_class,
-                    "tris": VARIANT_TRIS[variant],
-                    "max_texture_px": 2048 if variant == "Desktop" else 1024,
-                    "materials": 1,
-                    "meshes": asset_meshes(request.collection, variant),
-                },
-            )
+            sidecar_asset: dict[str, Any] = {
+                "class": request.asset_class,
+                "tris": VARIANT_TRIS[variant],
+                "max_texture_px": 2048 if variant == "Desktop" else 1024,
+                "materials": 1,
+                "meshes": asset_meshes(request.collection, variant),
+            }
+            if request.collision is not None:
+                sidecar_asset["collision"] = request.collision
+            _write_json(directory / "nmg-asset.json", sidecar_asset)
             pre_report = job_dir / f"export.pre-report-{variant}.json"
             _write_json(pre_report, self._report("contract", "export"))
             variants[variant] = {"dir": str(directory), "pre_report": str(pre_report)}
@@ -306,11 +306,14 @@ class FakeStepRunner:
     def _sidecar(self) -> dict[str, Any]:
         """The ``nmg-variants.json`` payload.  Subclasses add terrain or material-variant keys."""
         name = self.request.collection
-        return {
+        payload: dict[str, Any] = {
             "asset": name,
             "desktop": {"path": f"Desktop/{name}.glb"},
             "mobile": {"path": f"Mobile/{name}.glb"},
         }
+        if self.request.collision is not None:
+            payload["collision"] = self.request.collision
+        return payload
 
 
 class FakeBlenderSession:

@@ -14,13 +14,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ._budgets import COLLISION_POLICIES
+
 AssetClass = Literal[
     "small_prop", "standard_prop", "hero_prop", "character", "environment_piece", "terrain"
 ]
 CollisionPolicy = Literal["none", "convex", "trimesh"]
 Device = Literal["GPU", "CPU"]
 
-_COLLISION_POLICIES = ("none", "convex", "trimesh")
 _PASCAL_CASE = r"^[A-Z][A-Za-z0-9]*$"
 _COMPATIBLE_WITH = re.compile(r"^[A-Z][A-Za-z0-9]*/[A-Z][A-Za-z0-9]*$")
 
@@ -77,12 +78,8 @@ class FinalizeRequest(BaseModel):
     def _valid_collision(cls, value: object) -> object:
         if value is None:
             return None
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, str)
-            or value not in _COLLISION_POLICIES
-        ):
-            allowed = ", ".join(_COLLISION_POLICIES)
+        if isinstance(value, bool) or not isinstance(value, str) or value not in COLLISION_POLICIES:
+            allowed = ", ".join(COLLISION_POLICIES)
             raise ValueError(f"collision must be one of: {allowed} (got {value!r})")
         return value
 
