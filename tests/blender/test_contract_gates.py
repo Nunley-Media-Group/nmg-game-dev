@@ -163,7 +163,9 @@ def test_ac1_referenced_color_attributes_allowed(contract: Any) -> None:
     assert hits[0]["attributes"] == ["KeepAttr"]
 
 
-def test_ac1_terrain_exempt_from_color_attribute_and_shredded_checks(contract: Any) -> None:
+def test_ac1_terrain_exempt_from_color_attribute_and_shredded_checks(
+    contract: Any, geometry: Any
+) -> None:
     build_terrain()
     mesh = bpy.data.objects["SM_Ground"].data
     _add_color_layer(mesh, "Dirt")
@@ -172,6 +174,11 @@ def test_ac1_terrain_exempt_from_color_attribute_and_shredded_checks(contract: A
     rules = {item["rule"] for item in report["findings"]}
     assert COLOR_ATTR not in rules
     assert SHREDDED not in rules
+
+    # Also exercise the False branch of `asset_class in CLOSED_SOLID_CLASSES` directly.
+    open_box = _open_box_mesh("SM_OpenTerrain", remove_faces=1)
+    terrain_findings = geometry.geometry_findings("SM_OpenTerrain", open_box, asset_class="terrain")
+    assert [item for item in terrain_findings if item["rule"] == SHREDDED] == []
 
 
 # ---------------------------------------------------------------------------
