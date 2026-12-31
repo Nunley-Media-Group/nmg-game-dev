@@ -73,7 +73,8 @@ def test_defective_collection_reports_every_spatial_finding(core: Any) -> None:
     assert floating["gap"] == pytest.approx(0.05, abs=1e-6)
 
     interpenetration = _one(report, "interpenetration")
-    assert interpenetration["blocking"] is False
+    assert interpenetration["blocking"] is True
+    assert interpenetration["whitelisted"] is False
     assert interpenetration["parts"] == ["SM_Probe_Pair_A", "SM_Probe_Pair_B"]
 
     non_manifold = _one(report, "non_manifold")
@@ -113,9 +114,11 @@ def test_defective_collection_has_no_finding_on_the_body(core: Any) -> None:
 
 
 def test_clean_collection_passes_with_headroom(core: Any) -> None:
-    """SCN004: no blocking finding, positive headroom, and the array copy counts as connected."""
+    """SCN004: no blocking finding when intentional overlap is whitelisted, plus headroom."""
     build_clean()
-    report = core.inspect_asset("Clean", "small_prop")
+    report = core.inspect_asset(
+        "Clean", "small_prop", allowed_overlaps=[("SM_Clean_Overlap", "SM_Clean_Top")]
+    )
 
     assert report["passed"] is True
     assert [finding for finding in report["findings"] if finding["blocking"]] == []
@@ -123,6 +126,105 @@ def test_clean_collection_passes_with_headroom(core: Any) -> None:
 
     rail = next(part for part in report["parts"] if part["name"] == "SM_Clean_Rail")
     assert rail["bounds"]["min"][0] == pytest.approx(0.25, abs=1e-5)
+
+
+def test_ac1_interpenetration_blocks_unless_whitelisted(core: Any) -> None:
+    """AC1 (#394): unwhitelisted overlap blocks; explicit pair whitelist clears it."""
+    build_clean()
+    blocked = core.inspect_asset("Clean", "small_prop")
+    assert blocked["passed"] is False
+    finding = _one(blocked, "interpenetration")
+    assert finding["blocking"] is True
+    assert finding["whitelisted"] is False
+    assert finding["parts"] == ["SM_Clean_Overlap", "SM_Clean_Top"]
+
+    # Order-independent pair whitelist marks the finding non-blocking/whitelisted.
+    allowed = core.inspect_asset(
+        "Clean", "small_prop", allowed_overlaps=[("SM_Clean_Top", "SM_Clean_Overlap")]
+    )
+    assert allowed["passed"] is True
+    wl_finding = _one(allowed, "interpenetration")
+    assert wl_finding["blocking"] is False
+    assert wl_finding["whitelisted"] is True
+
+
+def test_ac1_custom_property_whitelists_overlap(core: Any) -> None:
+    """AC1 (#394): nmg_allow_overlap custom property whitelists named peer objects only."""
+    build_clean()
+    top = bpy.data.objects["SM_Clean_Top"]
+    top["nmg_allow_overlap"] = ["SM_Clean_Overlap"]
+    report = core.inspect_asset("Clean", "small_prop")
+    assert report["passed"] is True
+    finding = _one(report, "interpenetration")
+    assert finding["blocking"] is False
+    assert finding["whitelisted"] is True
+
+    # Boolean True must NOT wildcard-whitelist overlaps.
+    top["nmg_allow_overlap"] = True
+    blocked = core.inspect_asset("Clean", "small_prop")
+    assert blocked["passed"] is False
+    assert _one(blocked, "interpenetration")["blocking"] is True
+
+
+def test_invalid_allowed_overlaps_raises_structured_error(core: Any, contract_error: Any) -> None:
+    """AC1 (#394): malformed allowed_overlaps entries fail fast with a ContractError."""
+    build_clean()
+    with pytest.raises(contract_error) as info:
+        core.inspect_asset("Clean", "small_prop", allowed_overlaps=[("SM_Clean_Top", "")])
+    assert info.value.code == "inspect.invalid_allowed_overlaps"
+
+
+def test_operator_accepts_allowed_overlaps_and_rejects_bad_syntax(enabled_addon: str) -> None:
+    """AC1 (#394): nmggamedev.inspect_spatial parses allowed_overlaps pairs."""
+    build_clean()
+    assert bpy.ops.nmggamedev.inspect_spatial(
+        collection_name="Clean",
+        asset_class="small_prop",
+        allowed_overlaps="SM_Clean_Overlap:SM_Clean_Top",
+    ) == {"FINISHED"}
+    stored = json.loads(bpy.context.scene.nmg_game_dev.last_result)
+    assert stored["passed"] is True
+
+    assert bpy.ops.nmggamedev.inspect_spatial(
+        collection_name="Clean",
+        asset_class="small_prop",
+        allowed_overlaps=json.dumps([["SM_Clean_Top", "SM_Clean_Overlap"]]),
+    ) == {"FINISHED"}
+    stored_json = json.loads(bpy.context.scene.nmg_game_dev.last_result)
+    assert stored_json["passed"] is True
+
+    with pytest.raises(RuntimeError, match="inspect.invalid_allowed_overlaps"):
+        bpy.ops.nmggamedev.inspect_spatial(
+            collection_name="Clean",
+            asset_class="small_prop",
+            allowed_overlaps="missing_colon",
+        )
+
+    with pytest.raises(RuntimeError, match="inspect.invalid_allowed_overlaps"):
+        bpy.ops.nmggamedev.inspect_spatial(
+            collection_name="Clean",
+            asset_class="small_prop",
+            allowed_overlaps="[not valid json",
+        )
+
+
+def test_nested_partial_vertex_impalement_is_detected(core: Any) -> None:
+    """AC1/AC2 (#394): a small part enclosed completely inside a larger part is detected."""
+    clear_scene()
+    col = bpy.data.collections.new("Nested")
+    bpy.context.scene.collection.children.link(col)
+    outer_bm = bmesh.new()
+    bmesh.ops.create_cube(outer_bm, size=1.0)
+    _link_mesh(col, "SM_Outer", outer_bm)
+    inner_bm = bmesh.new()
+    bmesh.ops.create_cube(inner_bm, size=0.1)
+    _link_mesh(col, "SM_Inner", inner_bm)
+
+    report = core.inspect_asset("Nested", "standard_prop")
+    assert report["passed"] is False
+    finding = _one(report, "interpenetration")
+    assert finding["blocking"] is True
+    assert finding["parts"] == ["SM_Inner", "SM_Outer"]
 
 
 def test_flush_contact_is_not_interpenetration(core: Any) -> None:

@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-31
+
+### Features
+
+- Added stricter overlap detection, cross-section and cavity measurement checks, and fast clay comparison renders to catch clipping and proportion defects before baking. (#394)
+
 ## [0.66.0] - 2026-12-30
 
 ### Features
