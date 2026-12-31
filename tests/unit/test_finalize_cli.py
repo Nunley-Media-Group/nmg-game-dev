@@ -686,3 +686,72 @@ def test_rename_only_flag_parses_and_propagates_to_request(tmp_path: Path) -> No
         ).rename_only
         is True
     )
+
+
+def test_collision_flag_forwards_override_and_rejects_invalid_value(tmp_path: Path) -> None:
+    assert (
+        build_parser()
+        .parse_args(["import_godot", "--collection", "Lowboy", "--collision", "none"])
+        .collision
+        == "none"
+    )
+    captured: list[FinalizeRequest] = []
+    blend = tmp_path / "Lowboy.blend"
+    blend.write_bytes(b"authored")
+
+    def _capture(request: FinalizeRequest) -> FakeStepRunner:
+        captured.append(request)
+        return FakeStepRunner(request)
+
+    service = _inproc_service(tmp_path / "cache", _capture)
+    assert (
+        main(
+            [
+                "import_godot",
+                "--collection",
+                "Lowboy",
+                "--category",
+                "Vehicles",
+                "--class",
+                "hero_prop",
+                "--blend",
+                str(blend),
+                "--export-root",
+                str(tmp_path / "game" / "assets"),
+                "--collision",
+                "none",
+            ],
+            service=service,
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+        == EXIT_OK
+    )
+    assert captured[0].collision == "none"
+
+    err = StringIO()
+    out = StringIO()
+    code = main(
+        [
+            "import_godot",
+            "--collection",
+            "Lowboy",
+            "--category",
+            "Vehicles",
+            "--class",
+            "hero_prop",
+            "--export-root",
+            str(tmp_path / "game" / "assets"),
+            "--collision",
+            "mesh",
+            "--json",
+        ],
+        stdout=out,
+        stderr=err,
+    )
+    assert code == EXIT_FAILED
+    assert "ERROR [finalize.invalid_request]" in err.getvalue()
+    payload = json.loads(out.getvalue())
+    for allowed in ("none", "convex", "trimesh"):
+        assert allowed in payload["error"]["message"]
+        assert allowed in payload["error"]["remediation"]

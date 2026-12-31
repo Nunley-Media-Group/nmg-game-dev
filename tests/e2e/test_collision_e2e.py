@@ -120,3 +120,55 @@ def test_real_godot_stale_import_without_collision_fails_verification(tmp_path: 
     assert "ConcavePolygonShape3D" in info.value.message
     assert "none" in info.value.message
     assert "force" in info.value.remediation
+
+
+@pytest.mark.parametrize(
+    ("asset_class", "override", "expected_shape", "expected_count"),
+    [
+        ("hero_prop", "none", None, 0),
+        ("environment_piece", "none", None, 0),
+        ("environment_piece", "convex", "ConvexPolygonShape3D", 1),
+        ("standard_prop", "trimesh", "ConcavePolygonShape3D", 1),
+    ],
+)
+def test_real_godot_honors_per_asset_collision_override(
+    tmp_path: Path,
+    asset_class: str,
+    override: str,
+    expected_shape: str | None,
+    expected_count: int,
+) -> None:
+    runner = _runner()
+    folders = _stage_project(tmp_path, asset_class)
+    if override == "none":
+        for variant in ("Desktop", "Mobile"):
+            (folders[variant] / "Crate.glb.import").write_text(
+                '[remap]\n\nimporter="scene"\n\n[params]\n\n'
+                "_subresources={\n"
+                '  "nodes": {\n'
+                '    "PATH:Crate": {\n'
+                '      "generate/physics": true,\n'
+                '      "physics/body_type": 0,\n'
+                '      "physics/shape_type": 2\n'
+                "    }\n"
+                "  }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+    result = import_variants(
+        runner,
+        tmp_path,
+        name="Crate",
+        variant_dirs=folders,
+        asset_class=asset_class,
+        collision_override=override,
+    )
+    for variant in ("Desktop", "Mobile"):
+        assert result[variant]["collision"] == {
+            "shape_type": expected_shape,
+            "count": expected_count,
+        }
+        if override == "none":
+            imp = (folders[variant] / "Crate.glb.import").read_text(encoding="utf-8")
+            assert "generate/physics" not in imp
+            assert "physics/" not in imp

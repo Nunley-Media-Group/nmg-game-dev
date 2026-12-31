@@ -280,3 +280,83 @@ def test_blender_names_match_the_node_names_godot_gives_them() -> None:
     compare_meshes("Desktop", expected, measured)
     with pytest.raises(PipelineError):
         compare_meshes("Desktop", [_mesh(name="Crate.001")], [_mesh(name="Crate_002")])
+
+
+def test_import_variants_honors_collision_override_precedence(tmp_path: Path) -> None:
+    godot = FinalizeGodot(tmp_path)
+    folders = _variants(tmp_path, asset_class="hero_prop")
+    budgets = tmp_path / "nmg-budgets.json"
+    budgets.write_text(
+        json.dumps({"assets": {"Props/Crate": {"collision": "none"}}}),
+        encoding="utf-8",
+    )
+    # 1. Budget map wins over class default
+    from_budget = import_variants(
+        godot,
+        tmp_path,
+        name="Crate",
+        variant_dirs=folders,
+        budgets_path=budgets,
+    )
+    assert from_budget["Desktop"]["collision"] == {"shape_type": None, "count": 0}
+
+    # 2. Variant nmg-asset.json wins over budget map
+    for variant in ("Desktop", "Mobile"):
+        path = folders[variant] / "nmg-asset.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["collision"] = "trimesh"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    from_asset = import_variants(
+        godot,
+        tmp_path,
+        name="Crate",
+        variant_dirs=folders,
+        budgets_path=budgets,
+    )
+    assert from_asset["Desktop"]["collision"] == {
+        "shape_type": "ConcavePolygonShape3D",
+        "count": 1,
+    }
+
+    # 3. nmg-variants.json wins over nmg-asset.json
+    from_variants = import_variants(
+        godot,
+        tmp_path,
+        name="Crate",
+        variant_dirs=folders,
+        sidecar={"class": "hero_prop", "collision": "convex"},
+        budgets_path=budgets,
+    )
+    assert from_variants["Desktop"]["collision"] == {
+        "shape_type": "ConvexPolygonShape3D",
+        "count": 1,
+    }
+
+    # 4. Explicit collision_override wins over everything
+    from_explicit = import_variants(
+        godot,
+        tmp_path,
+        name="Crate",
+        variant_dirs=folders,
+        sidecar={"class": "hero_prop", "collision": "trimesh"},
+        collision_override="none",
+        budgets_path=budgets,
+    )
+    assert from_explicit["Desktop"]["collision"] == {"shape_type": None, "count": 0}
+
+
+def test_import_variants_rejects_conflicting_variant_sidecar_collisions(tmp_path: Path) -> None:
+    godot = FinalizeGodot(tmp_path)
+    folders = _variants(tmp_path, asset_class="hero_prop")
+    desktop_doc = json.loads((folders["Desktop"] / "nmg-asset.json").read_text(encoding="utf-8"))
+    mobile_doc = json.loads((folders["Mobile"] / "nmg-asset.json").read_text(encoding="utf-8"))
+    desktop_doc["collision"] = "none"
+    mobile_doc["collision"] = "convex"
+    (folders["Desktop"] / "nmg-asset.json").write_text(json.dumps(desktop_doc), encoding="utf-8")
+    (folders["Mobile"] / "nmg-asset.json").write_text(json.dumps(mobile_doc), encoding="utf-8")
+
+    with pytest.raises(PipelineError) as info:
+        import_variants(godot, tmp_path, name="Crate", variant_dirs=folders)
+    assert info.value.code == "import_godot.mismatch"
+    assert "Conflicting collision policies" in info.value.message
+    assert godot.calls == []

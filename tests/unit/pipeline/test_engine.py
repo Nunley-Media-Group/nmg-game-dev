@@ -653,3 +653,53 @@ class TestStepVersion:
         assert godot.count("--import") == 1
         assert runner.steps_run() == list(BLENDER_STEPS)
         assert steps_module._STEP_VERSION == "6"
+
+
+def test_toggling_request_collision_back_to_none_recomputes_import_and_restores_default(
+    blend_request: FinalizeRequest,
+    tmp_path: Path,
+    jobs: _Counter,
+) -> None:
+    """#391 AC3: clearing request.collision re-runs export, refreshes sidecars, and restores
+    the class-default collision rule without hashing the stale sidecar override."""
+    import json
+
+    with_none = blend_request.model_copy(update={"collision": "none"})
+    first = _run(with_none, tmp_path, jobs, FakeStepRunner(with_none))
+    first_import = next(step for step in first.steps if step.step == "import_godot")
+    assert first_import.outputs["imports"]["Desktop"]["collision"] == {
+        "shape_type": None,
+        "count": 0,
+    }
+    asset_root = blend_request.export_root / blend_request.category / blend_request.collection
+    assert (
+        json.loads((asset_root / "nmg-variants.json").read_text(encoding="utf-8"))["collision"]
+        == "none"
+    )
+
+    second_runner = FakeStepRunner(blend_request)
+    second = _run(blend_request, tmp_path, jobs, second_runner)
+    by_step = {step.step: step for step in second.steps}
+    assert by_step["validate"].cache_hit is True
+    assert by_step["bake"].cache_hit is True
+    assert by_step["variants"].cache_hit is True
+    assert by_step["export"].cache_hit is False
+    assert by_step["reimport"].cache_hit is False
+    assert by_step["import_godot"].cache_hit is False
+    assert "collision" not in json.loads(
+        (asset_root / "nmg-variants.json").read_text(encoding="utf-8")
+    )
+    for variant in ("Desktop", "Mobile"):
+        assert "collision" not in json.loads(
+            (asset_root / variant / "nmg-asset.json").read_text(encoding="utf-8")
+        )
+        assert by_step["import_godot"].outputs["imports"][variant]["collision"] == {
+            "shape_type": "ConvexPolygonShape3D",
+            "count": 1,
+        }
+
+    # Alias record must hold the recomputed None policy, so a third run is a full cache hit.
+    third = _run(blend_request, tmp_path, jobs, FakeStepRunner(blend_request))
+    third_by_step = {step.step: step.cache_hit for step in third.steps}
+    assert third_by_step["export"] is True
+    assert third_by_step["import_godot"] is True

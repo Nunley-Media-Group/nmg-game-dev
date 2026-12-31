@@ -673,3 +673,64 @@ def test_tools_json_lists_check_finalized_and_the_skip_option() -> None:
     assert check_schema["required"] == []
     skip = tools["finalize_asset"]["inputSchema"]["properties"]["skip_up_to_date"]
     assert skip["type"] == "boolean" and skip["default"] is False
+
+
+def test_collision_override_flows_through_mcp_tools_and_schema(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    response = finalize_asset(
+        **_single_args(tmp_path),
+        collision="none",
+        service=_deferred(cache),
+    )
+    assert "error" not in response
+    (job_dir,) = _job_dirs(cache)
+    request = json.loads((job_dir / "request.json").read_text(encoding="utf-8"))
+    assert request["collision"] == "none"
+
+    step_response = run_finalize_step(
+        step="import_godot",
+        **_single_args(tmp_path),
+        collision="trimesh",
+        service=_deferred(tmp_path / "cache-step"),
+    )
+    assert "error" not in step_response
+    (step_job_dir,) = _job_dirs(tmp_path / "cache-step")
+    step_req = json.loads((step_job_dir / "request.json").read_text(encoding="utf-8"))
+    assert step_req["collision"] == "trimesh"
+
+    bad = finalize_asset(
+        **_single_args(tmp_path),
+        collision="mesh",
+        service=_deferred(tmp_path / "cache-bad"),
+    )
+    assert bad["error"]["code"] == "finalize.invalid_request"
+    for allowed in ("none", "convex", "trimesh"):
+        assert allowed in bad["error"]["message"]
+        assert allowed in bad["error"]["remediation"]
+
+    bad_batch = finalize_asset(
+        requests=[{**_entries(tmp_path, "Alpha")[0], "collision": True}],
+        service=_deferred(tmp_path / "cache-batch"),
+    )
+    assert bad_batch["error"]["code"] == "finalize.invalid_batch"
+    assert "none, convex, trimesh" in bad_batch["error"]["message"]
+
+    good_batch = finalize_asset(
+        requests=[
+            _entries(tmp_path, "Alpha")[0],
+            {**_entries(tmp_path, "Beta")[0], "collision": "convex"},
+        ],
+        collision="none",
+        service=_deferred(tmp_path / "cache-batch-good"),
+    )
+    assert "error" not in good_batch
+    (batch_job_dir,) = _job_dirs(tmp_path / "cache-batch-good")
+    batch_job = json.loads((batch_job_dir / "job.json").read_text(encoding="utf-8"))
+    assert [item["collision"] for item in batch_job["items"]] == ["none", "convex"]
+
+    tools = {
+        tool["name"]: tool for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8"))["tools"]
+    }
+    for name in ("finalize_asset", "run_finalize_step"):
+        col = tools[name]["inputSchema"]["properties"]["collision"]
+        assert col["enum"] == ["none", "convex", "trimesh", None]

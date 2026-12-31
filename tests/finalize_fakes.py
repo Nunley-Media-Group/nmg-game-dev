@@ -286,16 +286,16 @@ class FakeStepRunner:
             directory = folder / variant
             directory.mkdir(parents=True, exist_ok=True)
             (directory / f"{request.collection}.glb").write_bytes(f"glb {variant}".encode())
-            _write_json(
-                directory / "nmg-asset.json",
-                {
-                    "class": request.asset_class,
-                    "tris": VARIANT_TRIS[variant],
-                    "max_texture_px": 2048 if variant == "Desktop" else 1024,
-                    "materials": 1,
-                    "meshes": asset_meshes(request.collection, variant),
-                },
-            )
+            sidecar_asset: dict[str, Any] = {
+                "class": request.asset_class,
+                "tris": VARIANT_TRIS[variant],
+                "max_texture_px": 2048 if variant == "Desktop" else 1024,
+                "materials": 1,
+                "meshes": asset_meshes(request.collection, variant),
+            }
+            if request.collision is not None:
+                sidecar_asset["collision"] = request.collision
+            _write_json(directory / "nmg-asset.json", sidecar_asset)
             pre_report = job_dir / f"export.pre-report-{variant}.json"
             _write_json(pre_report, self._report("contract", "export"))
             variants[variant] = {"dir": str(directory), "pre_report": str(pre_report)}
@@ -306,11 +306,14 @@ class FakeStepRunner:
     def _sidecar(self) -> dict[str, Any]:
         """The ``nmg-variants.json`` payload.  Subclasses add terrain or material-variant keys."""
         name = self.request.collection
-        return {
+        payload: dict[str, Any] = {
             "asset": name,
             "desktop": {"path": f"Desktop/{name}.glb"},
             "mobile": {"path": f"Mobile/{name}.glb"},
         }
+        if self.request.collision is not None:
+            payload["collision"] = self.request.collision
+        return payload
 
 
 class FakeBlenderSession:
@@ -674,11 +677,11 @@ class FinalizeGodot(FakeGodotRunner):
 
     def _asset(self, params: dict[str, Any]) -> dict[str, Any]:
         from nmg_game_dev.godot.collision import (
+            SIMPLE_CONVEX_SHAPE_TYPE,
             STATIC_BODY_CLASS,
-            collision_rule_for,
-            godot_node_name,
+            TRIMESH_SHAPE_TYPE,
         )
-        from nmg_game_dev.godot.project import res_path
+        from nmg_game_dev.godot.project import extract_subresources, res_path
         from nmg_game_dev.godot.textures import expected_glb_textures
 
         glb = self.file(str(params["glb"]))
@@ -702,20 +705,33 @@ class FinalizeGodot(FakeGodotRunner):
         meshes = [{**dict(mesh), "materials": reported_materials} for mesh in sidecar["meshes"]]
         mesh_edit = self.mesh_edits.get(glb.parent.name)
         reported_meshes = mesh_edit(meshes) if mesh_edit is not None else meshes
-        asset_class = sidecar.get("class")
-        rule = collision_rule_for(asset_class) if isinstance(asset_class, str) else None
-        collision = (
-            [
-                {
-                    "mesh": godot_node_name(str(mesh["name"])),
-                    "body_type": STATIC_BODY_CLASS,
-                    "shape_type": rule.shape_class,
-                }
-                for mesh in sidecar["meshes"]
-            ]
-            if rule is not None
-            else []
-        )
+        settings_file = glb.with_name(glb.name + ".import")
+        collision: list[dict[str, str]] = []
+        if settings_file.is_file():
+            sub, _span = extract_subresources(settings_file.read_text(encoding="utf-8"))
+            nodes = sub.get("nodes") if isinstance(sub, dict) else None
+            if isinstance(nodes, dict):
+                for key, entry in sorted(nodes.items()):
+                    if (
+                        key.startswith("PATH:")
+                        and isinstance(entry, dict)
+                        and entry.get("generate/physics") is True
+                    ):
+                        shape_type = entry.get("physics/shape_type")
+                        shape_class = (
+                            "ConcavePolygonShape3D"
+                            if shape_type == TRIMESH_SHAPE_TYPE
+                            else "ConvexPolygonShape3D"
+                            if shape_type == SIMPLE_CONVEX_SHAPE_TYPE
+                            else str(shape_type)
+                        )
+                        collision.append(
+                            {
+                                "mesh": key.removeprefix("PATH:"),
+                                "body_type": STATIC_BODY_CLASS,
+                                "shape_type": shape_class,
+                            }
+                        )
         collision_edit = self.collision_edits.get(glb.parent.name)
         if collision_edit is not None:
             collision = collision_edit(collision)

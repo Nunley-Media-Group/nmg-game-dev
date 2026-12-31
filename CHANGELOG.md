@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-31
+
+### Features
+
+- Added per-asset collision overrides so individual vehicles, props, and interiors can opt out of generated collision or choose a convex hull or exact mesh shape. (#391)
+
 ## [0.69.0] - 2026-12-31
 
 ### Features
