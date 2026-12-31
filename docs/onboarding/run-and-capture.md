@@ -185,10 +185,12 @@ func _ready() -> void:
 ### 3. Run the manifest and inspect PNGs + `exit_warnings`
 
 ```bash
-uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.godot verify-visuals shots.json
+uv run --project "${CLAUDE_PLUGIN_ROOT}" python -m nmg_game_dev.godot verify-visuals shots.json [--project path/to/game/project.godot]
 ```
 
-Or call `verify_visuals(project_dir, [VisualShotSpec(...)])` from Python (accepts an injectable
+Like `shot`, `verify-visuals` launches Godot with a display (`headless=False`), so run it on a
+machine with a desktop session (not headless CI). Or call
+`verify_visuals(project_dir, [VisualShotSpec(...)])` from Python (accepts an injectable
 `GodotRunner` for offline tests). Each entry runs through `take_shot` / `NmgLaunch`, writes its PNG,
 and aggregates `shots` and `exit_warnings` (verify `exit_warnings` is `[]` for zero leaked
 resources at exit). Inspect every captured PNG before shipping; if mirror-white metallic parts look

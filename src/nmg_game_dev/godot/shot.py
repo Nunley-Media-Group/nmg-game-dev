@@ -8,6 +8,7 @@ save the root viewport to that PNG and quit. It then reads the PNG header for th
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -293,7 +294,20 @@ def load_visual_manifest(manifest_path: Path) -> list[VisualShotSpec]:
                 remediation="Set path to a .png output path.",
                 stage="shot",
             )
-        after = float(entry.get("after", 3.0))
+        raw_after = entry.get("after", 3.0)
+        if (
+            isinstance(raw_after, bool)
+            or not isinstance(raw_after, int | float)
+            or not math.isfinite(raw_after)
+            or raw_after < 0
+        ):
+            raise PipelineError(
+                code="shot.invalid_spec",
+                message=f"Shot entry '{name}' has invalid after value {raw_after!r}.",
+                remediation="Set after to a finite non-negative number of seconds.",
+                stage="shot",
+            )
+        after = float(raw_after)
         options = entry.get("options", ())
         on = entry.get("on", ())
         if isinstance(options, str) or not isinstance(options, Sequence):
@@ -335,7 +349,8 @@ def verify_visuals(
     """Capture a labeled set of settled cutscene and hero-asset shots via ``take_shot`` (#393).
 
     Runs each shot sequentially through ``NmgLaunch`` (no live Godot editor bridge), checks that
-    names are unique and valid, and aggregates ``shots`` and ``exit_warnings``.
+    names are unique and valid, and aggregates ``shots`` and ``exit_warnings``. When an entry
+    specifies multiple ``on`` names, its item carries ``take_shot``'s ``{"shots": [...]}`` shape.
     """
     if not shots:
         raise PipelineError(

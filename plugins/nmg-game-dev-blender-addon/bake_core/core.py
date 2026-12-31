@@ -498,11 +498,19 @@ def _rename_only(
                 ch_report = proof.compare_channels(pre_post, pre_post, check_ao_flat=False)
                 mat_name = f"M_{collection_name}_{info.part}"
                 channel_reports[mat_name] = ch_report
+                bc_image = info.channel_images["BC"]
+                bc_for_lint = (
+                    pack.srgb_encode(pre_post["BC"])
+                    if (bc_image.is_float or bc_image.colorspace_settings.name != "sRGB")
+                    else pre_post["BC"]
+                )
+                lint_mask = (bc_rgba[..., 3] > 0.5) & (orm_rgba[..., 3] > 0.5)
                 washout = proof.check_mirror_metallic_washout(
                     mat_name,
-                    pre_post["BC"],
+                    bc_for_lint,
                     pre_post["M"],
                     pre_post["R"],
+                    mask=lint_mask,
                 )
                 if washout is not None:
                     warnings.append(washout)

@@ -308,12 +308,17 @@ def test_take_shot_invalid_on_fails_before_launch(tmp_path: Path, bad_on: list[s
 
 
 def test_verify_visuals_runs_cutscene_and_hero_shots_via_injected_runner(tmp_path: Path) -> None:
+    call_index = 0
+
     def run(args: list[str], project: Path) -> CommandResult:
+        nonlocal call_index
+        call_index += 1
         target = next(arg for arg in args if arg.startswith("--nmg-shot=")).removeprefix(
             "--nmg-shot="
         )
         Path(target).write_bytes(_png(640, 360))
-        return CommandResult(0)
+        stderr = f"WARNING: ObjectDB instances leaked at exit ({call_index})\n"
+        return CommandResult(0, stderr=stderr)
 
     runner = FakeGodotRunner({"--": run})
     specs = [
@@ -333,7 +338,9 @@ def test_verify_visuals_runs_cutscene_and_hero_shots_via_injected_runner(tmp_pat
     ]
     report = verify_visuals(tmp_path, specs, runner=runner)
     assert report["ok"] is True
-    assert report["exit_warnings"] == []
+    assert len(report["exit_warnings"]) == 2
+    assert "leaked at exit (1)" in report["exit_warnings"][0]
+    assert "leaked at exit (2)" in report["exit_warnings"][1]
     assert [row["name"] for row in report["shots"]] == [
         "cam_garage_settled",
         "hero_lowboy_asphalt",
@@ -410,3 +417,27 @@ def test_verify_visuals_manifest_and_cli(
     with pytest.raises(PipelineError) as err2:
         load_visual_manifest(empty_manifest)
     assert err2.value.code == "shot.invalid_spec"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "not-an-object",
+        {"name": "bad name", "path": "a.png"},
+        {"name": "valid", "path": ""},
+        {"name": "valid", "path": "a.png", "after": "soon"},
+        {"name": "valid", "path": "a.png", "after": True},
+        {"name": "valid", "path": "a.png", "after": -1},
+        {"name": "valid", "path": "a.png", "after": float("nan")},
+        {"name": "valid", "path": "a.png", "options": "--single-string"},
+        {"name": "valid", "path": "a.png", "on": "single-shot"},
+    ],
+)
+def test_load_visual_manifest_rejects_invalid_entries(tmp_path: Path, entry: object) -> None:
+    import json
+
+    manifest = tmp_path / "invalid.json"
+    manifest.write_text(json.dumps([entry]), encoding="utf-8")
+    with pytest.raises(PipelineError) as caught:
+        load_visual_manifest(manifest)
+    assert caught.value.code == "shot.invalid_spec"
