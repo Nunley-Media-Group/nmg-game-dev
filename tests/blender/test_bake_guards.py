@@ -138,19 +138,20 @@ def _desktop_orm_ao(result: dict[str, Any]) -> np.ndarray:
 
 
 def test_ac1_misnamed_already_baked_material_fails_before_cycles(
-    core: Any, tmp_path: Path, budgets: str, monkeypatch: pytest.MonkeyPatch
+    enabled_addon: str, core: Any, tmp_path: Path, budgets: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC1: misnamed PBR datablocks fail with bake.misnamed_image_datablocks before Cycles runs."""
+    bake_mod = importlib.import_module(f"{enabled_addon}.bake_core.bake")
     mat, _ = _baked_pbr_material("M_Crate_Body", "LowboySrc")
     build_asset("Crate", [mat])
     called = False
 
-    def _forbidden_bake(*_args: Any, **_kwargs: Any) -> Any:
+    def _forbidden_bake(**_kwargs: Any) -> Any:
         nonlocal called
         called = True
         raise AssertionError("Cycles bake must not run")
 
-    monkeypatch.setattr(bpy.ops.object, "bake", _forbidden_bake)
+    monkeypatch.setattr(bake_mod, "_invoke_bake", _forbidden_bake)
     with pytest.raises(core.BakeError) as info:
         core.bake_asset("Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4)
 
@@ -166,19 +167,20 @@ def test_ac1_misnamed_already_baked_material_fails_before_cycles(
 
 
 def test_ac2_rename_only_rewires_without_cycles_and_preserves_pixels(
-    core: Any, tmp_path: Path, budgets: str, monkeypatch: pytest.MonkeyPatch
+    enabled_addon: str, core: Any, tmp_path: Path, budgets: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """AC2: rename_only renames/packs datablocks and rewires without Cycles or pixel drift."""
+    bake_mod = importlib.import_module(f"{enabled_addon}.bake_core.bake")
     mat, imgs = _baked_pbr_material(
         "M_Crate_Body", "LowboySrc", bc=(0.307, 0.25, 0.20, 1.0), ao=0.734, rough=0.42, metal=0.251
     )
     before = {k: np.array(img.pixels[:], dtype=np.float32) for k, img in imgs.items()}
     build_asset("Crate", [mat])
 
-    def _forbidden_bake(*_args: Any, **_kwargs: Any) -> Any:
+    def _forbidden_bake(**_kwargs: Any) -> Any:
         raise AssertionError("Cycles bake must not run during rename_only")
 
-    monkeypatch.setattr(bpy.ops.object, "bake", _forbidden_bake)
+    monkeypatch.setattr(bake_mod, "_invoke_bake", _forbidden_bake)
     result = core.bake_asset(
         "Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4, rename_only=True
     )
@@ -245,10 +247,10 @@ def test_ac3_emit_fallback_recovers_when_native_ao_returns_uniform_one(
     """AC3: when Cycles native AO bake writes uniform 1.0, EMIT AO fallback recovers real AO."""
     bake_mod = importlib.import_module(f"{enabled_addon}.bake_core.bake")
     _suzanne_collection("Monkey")
-    real_bake = bpy.ops.object.bake
+    real_bake = bake_mod._invoke_bake
     calls: list[str] = []
 
-    def _stub_bake(*args: Any, **kwargs: Any) -> Any:
+    def _stub_bake(**kwargs: Any) -> Any:
         bake_type = kwargs.get("type", "")
         calls.append(bake_type)
         if bake_type == "AO":
@@ -260,9 +262,9 @@ def test_ac3_emit_fallback_recovers_when_native_ao_returns_uniform_one(
                 ones = np.ones((h, w, 4), dtype=np.float32)
                 node.image.pixels.foreach_set(ones.ravel())
             return {"FINISHED"}
-        return real_bake(*args, **kwargs)
+        return real_bake(**kwargs)
 
-    monkeypatch.setattr(bpy.ops.object, "bake", _stub_bake)
+    monkeypatch.setattr(bake_mod, "_invoke_bake", _stub_bake)
     result = core.bake_asset("Monkey", "standard_prop", tmp_path / "out", budgets, "CPU", 8)
     assert "AO" in calls
     assert calls.count("EMIT") >= 4  # BC, ROUGH, METAL + AO fallback
@@ -278,9 +280,9 @@ def test_ac3_flat_ao_on_non_flat_mesh_fails_and_restores_scene(
     bake_mod = importlib.import_module(f"{enabled_addon}.bake_core.bake")
     collection = _suzanne_collection("Monkey")
     obj = collection.objects[0]
-    real_bake = bpy.ops.object.bake
+    real_bake = bake_mod._invoke_bake
 
-    def _always_flat_ao(*args: Any, **kwargs: Any) -> Any:
+    def _always_flat_ao(**kwargs: Any) -> Any:
         bake_type = kwargs.get("type", "")
         active_mat = bpy.context.active_object.active_material
         if active_mat and active_mat.name.startswith("__nmg_bake_AO"):
@@ -291,9 +293,9 @@ def test_ac3_flat_ao_on_non_flat_mesh_fails_and_restores_scene(
             return {"FINISHED"}
         if bake_type == "AO":
             return {"FINISHED"}
-        return real_bake(*args, **kwargs)
+        return real_bake(**kwargs)
 
-    monkeypatch.setattr(bpy.ops.object, "bake", _always_flat_ao)
+    monkeypatch.setattr(bake_mod, "_invoke_bake", _always_flat_ao)
     with pytest.raises(core.BakeError) as info:
         core.bake_asset("Monkey", "standard_prop", tmp_path / "out", budgets, "CPU", 4)
 
@@ -374,10 +376,10 @@ def test_ac3_exception_inside_bake_channel_restores_ao_environment(
     scene.world = world
     img = bake_mod.new_channel_image("__nmg_err_ao", 16)
 
-    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+    def _boom(**_kwargs: Any) -> Any:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(bpy.ops.object, "bake", _boom)
+    monkeypatch.setattr(bake_mod, "_invoke_bake", _boom)
     try:
         with pytest.raises(core.BakeError):
             bake_mod.bake_channel([obj], [obj.data.materials[0]], [img], "AO", 16)
@@ -395,17 +397,22 @@ def test_ac3_merged_atlas_runs_ao_emit_fallback_on_every_pass(
 ) -> None:
     """AC3: on a merged shared atlas, every material pass runs EMIT fallback after pass 0 trips."""
     bake_mod = importlib.import_module(f"{enabled_addon}.bake_core.bake")
+    bake_mod.select_device("CPU")
+    bake_mod.configure(4)
     mats = [procedural_material("M_Crate_Wood"), procedural_material("M_Crate_Metal")]
     collection = build_asset("Crate", mats, cuts=2)
     meshes = [collection.objects[0]]
     img = bake_mod.new_channel_image("__nmg_merged_ao", 64)
-    real_bake = bpy.ops.object.bake
+    real_bake = bake_mod._invoke_bake
     events: list[tuple[str, bool]] = []
 
-    def _stub_bake(*args: Any, **kwargs: Any) -> Any:
+    def _stub_bake(**kwargs: Any) -> Any:
         bake_type = kwargs.get("type", "")
         active_mat = bpy.context.active_object.active_material
-        is_emit_fb = bool(active_mat and active_mat.name.startswith("__nmg_bake_AO_emit_"))
+        is_emit_fb = any(
+            m is not None and m.name.startswith("__nmg_bake_AO_emit_")
+            for m in bpy.context.active_object.data.materials
+        )
         events.append((bake_type, is_emit_fb))
         if bake_type == "AO":
             node = active_mat.node_tree.nodes.get(bake_mod.TARGET_NODE)
@@ -422,9 +429,9 @@ def test_ac3_merged_atlas_runs_ao_emit_fallback_on_every_pass(
                 buf[0, 0, :3] = 0.2
                 node.image.pixels.foreach_set(buf.ravel())
             return {"FINISHED"}
-        return real_bake(*args, **kwargs)
+        return real_bake(**kwargs)
 
-    monkeypatch.setattr(bpy.ops.object, "bake", _stub_bake)
+    monkeypatch.setattr(bake_mod, "_invoke_bake", _stub_bake)
     try:
         bake_mod.bake_channel(meshes, mats, [img, img], "AO", 64)
         emit_fallbacks = [e for e in events if e == ("EMIT", True)]

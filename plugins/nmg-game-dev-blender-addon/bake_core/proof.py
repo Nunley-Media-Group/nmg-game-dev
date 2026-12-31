@@ -149,17 +149,27 @@ def within_tolerance(metrics: dict[str, float]) -> bool:
 
 def read_prebake_channel_means(
     images: Mapping[str, tuple[bpy.types.Image, int | None]],
+    *,
+    bake_mask: np.ndarray | None = None,
 ) -> dict[str, float]:
     """Compute pre-bake channel means from image-backed PBR inputs in post-bake encoding space.
 
     For ``BC``: byte sRGB images expose sRGB-encoded values via ``image.pixels``, whereas float
     images expose linear values that Cycles bakes linearly and ``pack.base_color_rgb`` re-encodes
     to sRGB. Normalizing ``BC`` to sRGB avoids false gamma deltas against baked output.
+
+    When ``bake_mask`` matches the source image dimensions (unchanged UV layout), the intersection
+    with the source alpha mask excludes opaque unbaked atlas gutters so pre/post means compare
+    the exact same UV island pixels.
     """
     means: dict[str, float] = {}
     for channel, (image, component) in images.items():
         rgba = pack.read_rgba(image)
-        mask = rgba[..., 3] > 0.5
+        alpha_mask = rgba[..., 3] > 0.5
+        if bake_mask is not None and bake_mask.shape == rgba.shape[:2]:
+            mask = alpha_mask & bake_mask
+        else:
+            mask = alpha_mask
         if not mask.any():
             continue
         if component is None:

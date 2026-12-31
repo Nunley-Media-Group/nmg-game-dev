@@ -66,6 +66,11 @@ def new_channel_image(name: str, size: int) -> bpy.types.Image:
     return image
 
 
+def _invoke_bake(**kwargs: object) -> object:
+    """Thin wrapper around ``bpy.ops.object.bake`` so tests can intercept Cycles calls cleanly."""
+    return bpy.ops.object.bake(**kwargs)
+
+
 def bake_channel(
     meshes: Sequence[bpy.types.Object],
     sources: Sequence[bpy.types.Material],
@@ -111,7 +116,7 @@ def bake_channel(
                 image_key = targets[active].as_pointer()
                 clear = image_key not in cleared
                 cleared.add(image_key)
-                bpy.ops.object.bake(
+                _invoke_bake(
                     type=BAKE_TYPES[channel],
                     margin=bake_margin(size),
                     use_clear=clear,
@@ -370,7 +375,7 @@ def _ao_emit_fallback(
         assert target_node is not None
         tree.nodes.active = target_node
         target_node.select = True
-        bpy.ops.object.bake(
+        _invoke_bake(
             type="EMIT",
             margin=bake_margin(size),
             use_clear=clear,

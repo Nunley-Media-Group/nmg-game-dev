@@ -85,9 +85,13 @@ def rename_and_wire(
         if image.name != target_name:
             _free_contract_name(target_name)
             image.name = target_name
-        image.colorspace_settings.name = colorspaces[kind]
+        # Pack before touching colorspace_settings: on Blender 5.3+, assigning colorspace_settings
+        # clears is_dirty on GENERATED images and makes a subsequent image.pack() a silent no-op.
         if not image.packed_file:
             image.pack()
+        target_cs = colorspaces[kind]
+        if image.colorspace_settings.name != target_cs:
+            image.colorspace_settings.name = target_cs
         renamed[kind] = image
     return _wire_contract_material(name, renamed, trim_atlas=trim_atlas)
 

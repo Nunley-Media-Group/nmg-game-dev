@@ -170,11 +170,8 @@ def _bake(
     out.mkdir(parents=True, exist_ok=True)
     with BakeState(collection, meshes) as state:
         state.track_names([*sources, *rewire.contract_images(sources)])
-        prebake_means = {
-            source.as_pointer(): proof.read_prebake_channel_means(
-                extract_prebake_channel_images(source)
-            )
-            for source in sources
+        prebake_images = {
+            source.as_pointer(): extract_prebake_channel_images(source) for source in sources
         }
         check_ao_flat = mode == "unique" and proof.is_self_occluding(meshes)
         state.make_render_enabled()
@@ -205,13 +202,16 @@ def _bake(
             rgba = {channel: pack.read_rgba(image) for channel, image in item.images.items()}
             _pack_rgba(item, rgba, collection_name, mode, out, desktop_px, mobile_px)
             mat_name = f"M_{collection_name}_{item.part}"
+            ao_rgba = rgba["AO"]
+            mask = ao_rgba[..., 3] > 0.5
             item_pre = (
-                prebake_means.get(item.sources[0].as_pointer(), {})
+                proof.read_prebake_channel_means(
+                    prebake_images.get(item.sources[0].as_pointer(), {}),
+                    bake_mask=mask if (mode == "unique" and not unwrapped) else None,
+                )
                 if len(item.sources) == 1
                 else {}
             )
-            ao_rgba = rgba["AO"]
-            mask = ao_rgba[..., 3] > 0.5
             post_arrays = {
                 "BC": pack.base_color_rgb(rgba["BC"]),
                 "R": rgba["ROUGH"][..., 0],
