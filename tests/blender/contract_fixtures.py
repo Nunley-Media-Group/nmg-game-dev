@@ -113,12 +113,17 @@ def _baked_material(name: str, suffix: str) -> bpy.types.Material:
     orm = _texture_node(nodes, f"T_Crate_Body_ORM{suffix}", "Non-Color", (1.0, 0.6, 0.0, 1.0))
     for node in (base, normal, orm):
         links.new(uv.outputs["UV"], node.inputs["Vector"])
+    from nmg_game_dev_blender_addon.utils.materials import ensure_gltf_output_group
+
     normal_map = nodes.new("ShaderNodeNormalMap")
     split = nodes.new("ShaderNodeSeparateColor")
+    gltf_out = nodes.new("ShaderNodeGroup")
+    gltf_out.node_tree = ensure_gltf_output_group()
     links.new(base.outputs["Color"], bsdf.inputs["Base Color"])
     links.new(normal.outputs["Color"], normal_map.inputs["Color"])
     links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
     links.new(orm.outputs["Color"], split.inputs["Color"])
+    links.new(split.outputs["Red"], gltf_out.inputs["Occlusion"])
     links.new(split.outputs["Green"], bsdf.inputs["Roughness"])
     links.new(split.outputs["Blue"], bsdf.inputs["Metallic"])
     return material

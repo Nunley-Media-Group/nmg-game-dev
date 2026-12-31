@@ -130,12 +130,17 @@ def _image_material(name: str, texture_dir: Path) -> Any:
     base_color = sampled("BC", "sRGB")
     normal = sampled("N", "Non-Color")
     orm = sampled("ORM", "Non-Color")
+    from nmg_game_dev_blender_addon.utils.materials import ensure_gltf_output_group
+
     normal_map = nodes.new("ShaderNodeNormalMap")
     split = nodes.new("ShaderNodeSeparateColor")
+    gltf_out = nodes.new("ShaderNodeGroup")
+    gltf_out.node_tree = ensure_gltf_output_group()
     links.new(base_color.outputs["Color"], bsdf.inputs["Base Color"])
     links.new(normal.outputs["Color"], normal_map.inputs["Color"])
     links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
     links.new(orm.outputs["Color"], split.inputs["Color"])
+    links.new(split.outputs["Red"], gltf_out.inputs["Occlusion"])
     links.new(split.outputs["Green"], bsdf.inputs["Roughness"])
     links.new(split.outputs["Blue"], bsdf.inputs["Metallic"])
     return material

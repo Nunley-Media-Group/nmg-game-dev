@@ -121,8 +121,26 @@ def test_ac1_authored_material_bakes_to_contract_set(
             assert Path(result["materials"][0][variant][kind_name]).is_file()
 
     material = bpy.data.materials["M_Crate_Body"]
-    node_types = {node.type for node in material.node_tree.nodes}
-    assert node_types <= _ALLOWED_NODES, f"unexpected nodes: {node_types - _ALLOWED_NODES}"
+    unexpected = [
+        node.type
+        for node in material.node_tree.nodes
+        if node.type not in _ALLOWED_NODES
+        and not (
+            node.type == "GROUP"
+            and node.node_tree is not None
+            and node.node_tree.name == "glTF Material Output"
+        )
+    ]
+    assert not unexpected, f"unexpected nodes: {unexpected}"
+    gltf_outs = [
+        node
+        for node in material.node_tree.nodes
+        if node.type == "GROUP"
+        and node.node_tree is not None
+        and node.node_tree.name == "glTF Material Output"
+    ]
+    assert len(gltf_outs) == 1
+    assert gltf_outs[0].inputs["Occlusion"].is_linked
     images = _images_in(material)
     colorspaces = {
         name.rsplit("_", 1)[-1]: image.colorspace_settings.name for name, image in images.items()

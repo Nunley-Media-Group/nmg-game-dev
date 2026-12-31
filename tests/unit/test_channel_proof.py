@@ -148,7 +148,7 @@ def test_bake_version_bumped_and_rename_only_keys_cache_separately(tmp_path: Pat
         re.MULTILINE,
     )
     assert match is not None
-    assert match.group(1) == _BAKE_VERSION == "3"
+    assert match.group(1) == _BAKE_VERSION == "4"
 
     base_req = FinalizeRequest(
         collection="Crate",
