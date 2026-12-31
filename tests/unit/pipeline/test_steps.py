@@ -364,3 +364,31 @@ def test_budget_fingerprint_rejects_missing_budget_table(
     with pytest.raises(PipelineError) as info:
         budget_fingerprint(None, "standard_prop")
     assert info.value.code == "variants.budget_override_invalid"
+
+
+def test_settings_hash_keys_collision_policy_for_export_and_import_godot(tmp_path: Path) -> None:
+    base = _request(tmp_path)
+    with_none = base.model_copy(update={"collision": "none"})
+    with_trimesh = base.model_copy(update={"collision": "trimesh"})
+
+    assert settings_hash("import_godot", base, "budgets") == settings_hash(
+        "import_godot", base, "budgets", collision_policy=None
+    )
+    assert settings_hash("import_godot", with_none, "budgets") != settings_hash(
+        "import_godot", base, "budgets"
+    )
+    assert settings_hash("import_godot", with_none, "budgets") != settings_hash(
+        "import_godot", with_trimesh, "budgets"
+    )
+    assert settings_hash("import_godot", base, "budgets", collision_policy="none") == settings_hash(
+        "import_godot", with_none, "budgets"
+    )
+    # request.collision wins over sidecar/budget collision_policy
+    assert settings_hash(
+        "import_godot", with_trimesh, "budgets", collision_policy="none"
+    ) == settings_hash("import_godot", with_trimesh, "budgets")
+    # export keys on request.collision so sidecar persistence updates when supplied
+    assert settings_hash("export", with_none, "budgets") != settings_hash("export", base, "budgets")
+    # validate/bake/variants do not depend on collision policy
+    for step in ("validate", "bake", "variants"):
+        assert settings_hash(step, with_none, "budgets") == settings_hash(step, base, "budgets")

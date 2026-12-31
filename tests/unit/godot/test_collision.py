@@ -323,3 +323,130 @@ def test_verify_collision_raises_coded_mismatch(
         assert fragment in info.value.message
     assert "import_godot" in info.value.remediation
     assert "force" in info.value.remediation
+
+
+# ---------------------------------------------------------------------------
+# Per-asset collision policy overrides (#391)
+# ---------------------------------------------------------------------------
+
+
+def test_parse_and_resolve_collision_policy() -> None:
+    from nmg_game_dev.godot.collision import (
+        parse_collision_policy,
+        resolve_collision_rule,
+    )
+
+    assert parse_collision_policy("none") == "none"
+    assert parse_collision_policy("convex") == "convex"
+    assert parse_collision_policy("trimesh") == "trimesh"
+
+    assert resolve_collision_rule("hero_prop", "none") is None
+    assert resolve_collision_rule("environment_piece", "convex") == collision_rule_for(
+        "standard_prop"
+    )
+    assert resolve_collision_rule("standard_prop", "trimesh") == collision_rule_for(
+        "environment_piece"
+    )
+    assert resolve_collision_rule("character", "convex") == collision_rule_for("standard_prop")
+    assert resolve_collision_rule("hero_prop", None) == collision_rule_for("hero_prop")
+
+
+@pytest.mark.parametrize("bad_value", ["mesh", "", True, False, 0, []])
+def test_parse_collision_policy_rejects_invalid_values(bad_value: object) -> None:
+    from nmg_game_dev.godot.collision import parse_collision_policy
+
+    with pytest.raises(PipelineError) as info:
+        parse_collision_policy(bad_value, source="test-source")
+    assert info.value.code == "import_godot.mismatch"
+    assert "test-source" in info.value.message
+    for allowed in ("none", "convex", "trimesh"):
+        assert allowed in info.value.message
+        assert allowed in info.value.remediation
+
+
+def test_write_collision_settings_strips_all_physics_keys_when_none(tmp_path: Path) -> None:
+    glb = tmp_path / "Lowboy.glb"
+    glb.write_bytes(b"glb")
+    settings = import_settings_path(glb)
+    settings.write_text(
+        '[remap]\n\nimporter="scene"\nuid="uid://lowboy"\n\n'
+        "[params]\n\n"
+        "_subresources={\n"
+        '  "nodes": {\n'
+        '    "PATH:SM_Lowboy": {\n'
+        '      "physics/layer": 4,\n'
+        '      "physics/mask": 2\n'
+        "    }\n"
+        "  }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    assert write_collision_settings(glb, ["SM_Lowboy"], None) is True
+    text = settings.read_text(encoding="utf-8")
+    assert 'uid="uid://lowboy"' in text
+    assert "physics/" not in text
+    assert "_subresources={}" in text
+    assert write_collision_settings(glb, ["SM_Lowboy"], None) is False
+
+
+def test_resolve_effective_collision_policy_precedence_and_conflict(tmp_path: Path) -> None:
+    from nmg_game_dev.godot.collision import (
+        read_sidecar_collision_policy,
+        resolve_effective_collision_policy,
+    )
+
+    budgets = tmp_path / "nmg-budgets.json"
+    budgets.write_text(
+        json.dumps({"assets": {"Vehicles/Lowboy": {"collision": "none"}}}),
+        encoding="utf-8",
+    )
+    assert (
+        resolve_effective_collision_policy(
+            explicit="convex",
+            sidecar={"collision": "trimesh"},
+            desktop_policy="none",
+            mobile_policy="none",
+            budgets_path=budgets,
+            asset_key="Vehicles/Lowboy",
+        )
+        == "convex"
+    )
+    assert (
+        resolve_effective_collision_policy(
+            sidecar={"collision": "trimesh"},
+            desktop_policy="none",
+            mobile_policy="none",
+            budgets_path=budgets,
+            asset_key="Vehicles/Lowboy",
+        )
+        == "trimesh"
+    )
+    assert (
+        resolve_effective_collision_policy(
+            desktop_policy="convex",
+            mobile_policy=None,
+            budgets_path=budgets,
+            asset_key="Vehicles/Lowboy",
+        )
+        == "convex"
+    )
+    assert (
+        resolve_effective_collision_policy(
+            budgets_path=budgets,
+            asset_key="Vehicles/Lowboy",
+        )
+        == "none"
+    )
+    with pytest.raises(PipelineError) as info:
+        resolve_effective_collision_policy(
+            desktop_policy="none",
+            mobile_policy="convex",
+            asset_key="Vehicles/Lowboy",
+        )
+    assert "Conflicting collision policies" in info.value.message
+
+    missing = tmp_path / "missing.json"
+    assert read_sidecar_collision_policy(missing) is None
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    assert read_sidecar_collision_policy(bad_json) is None

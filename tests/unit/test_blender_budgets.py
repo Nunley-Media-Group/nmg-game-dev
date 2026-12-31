@@ -359,3 +359,82 @@ def test_section_6_documents_the_nested_desktop_override(tmp_path: Path) -> None
 
     assert budgets.resolve_budget("hero_prop", path, "desktop")["tris"] == 300000
     assert budgets.resolve_budget("hero_prop", path)["tris"] == 10000
+
+
+# ---------------------------------------------------------------------------
+# Per-asset collision overrides (#391)
+# ---------------------------------------------------------------------------
+
+
+def test_asset_collision_overrides_are_loaded_and_do_not_affect_class_budgets(
+    tmp_path: Path,
+) -> None:
+    budgets = _load_budgets()
+    path = tmp_path / "nmg-budgets.json"
+    path.write_text(
+        json.dumps(
+            {
+                "hero_prop": {"tris": 8000},
+                "assets": {
+                    "Vehicles/Lowboy": {"collision": "none"},
+                    "Props/BurnedGarage": {"collision": "trimesh"},
+                    "Characters/Guard": {"collision": "convex"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert budgets.resolve_budget("hero_prop", path)["tris"] == 8000
+    assert "assets" not in budgets.load_overrides(path)
+    assert budgets.load_asset_overrides(path) == {
+        "Vehicles/Lowboy": {"collision": "none"},
+        "Props/BurnedGarage": {"collision": "trimesh"},
+        "Characters/Guard": {"collision": "convex"},
+    }
+    assert budgets.resolve_asset_collision("Vehicles/Lowboy", path) == "none"
+    assert budgets.resolve_asset_collision("Props/BurnedGarage", path) == "trimesh"
+    assert budgets.resolve_asset_collision("Props/Missing", path) is None
+    assert budgets.resolve_asset_collision("Vehicles/Lowboy", None) is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"assets": ["Vehicles/Lowboy"]},
+        {"assets": {"lowboy": {"collision": "none"}}},
+        {"assets": {"Vehicles/Lowboy": "none"}},
+        {"assets": {"Vehicles/Lowboy": {"physics": "none"}}},
+        {"assets": {"Vehicles/Lowboy": {"collision": "mesh"}}},
+        {"assets": {"Vehicles/Lowboy": {"collision": True}}},
+        {"assets": {"Vehicles/Lowboy": {"collision": False}}},
+        {"assets": {"Vehicles/Lowboy": {"collision": 0}}},
+        {"assets": {"Vehicles/Lowboy": {"collision": None}}},
+    ],
+)
+def test_invalid_asset_collision_overrides_are_rejected(
+    tmp_path: Path, payload: dict[str, Any]
+) -> None:
+    budgets = _load_budgets()
+    path = tmp_path / "nmg-budgets.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    error = _expect_override_error(budgets, path)
+    if (
+        isinstance(payload["assets"], dict)
+        and "Vehicles/Lowboy" in payload["assets"]
+        and isinstance(payload["assets"]["Vehicles/Lowboy"], dict)
+        and "collision" in payload["assets"]["Vehicles/Lowboy"]
+    ):
+        for allowed in ("none", "convex", "trimesh"):
+            assert allowed in error.message
+            assert allowed in error.remediation
+
+
+def test_section_6_documents_per_asset_collision_overrides(tmp_path: Path) -> None:
+    section = _section_6()
+    examples = re.findall(r"```json\n(.*?)\n```", section, re.DOTALL)
+    assert len(examples) >= 2
+    path = tmp_path / "nmg-budgets.json"
+    path.write_text(examples[1], encoding="utf-8")
+    budgets = _load_budgets()
+    assert budgets.resolve_asset_collision("Vehicles/Lowboy", path) == "none"
+    assert budgets.resolve_asset_collision("Props/BurnedGarage", path) == "none"
