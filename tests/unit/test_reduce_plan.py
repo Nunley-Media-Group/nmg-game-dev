@@ -60,6 +60,9 @@ def test_defaults_match_the_design() -> None:
     assert plan.DEFAULTS["cage_extrusion"] == 0.03
     assert plan.DEFAULTS["max_ray_distance"] == 0.10
     assert plan.DEFAULTS["miss_threshold"] == 0.01
+    assert plan.DEFAULTS["max_boundary_ratio"] == 0.05
+    assert plan.DEFAULTS["fill_holes_sides"] == 0
+    assert plan.DEFAULTS["weld_distance"] == 1e-5
     assert plan.DEFAULTS["min_part_tris"] == 12
     assert plan.DEFAULTS["samples"] == {"BC": 4, "R": 4, "M": 4, "N": 8, "AO": 48}
 
@@ -197,3 +200,44 @@ def test_error_as_dict_has_the_envelope_keys() -> None:
         "remediation": "Reduce before rigging.",
         "target": "Crate",
     }
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, 0.05), (0, 0.0), (0.03, 0.03), (1.0, 1.0)],
+)
+def test_validate_max_boundary_ratio_accepts_valid_values(raw: Any, expected: float) -> None:
+    assert plan.validate_max_boundary_ratio(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [-0.01, 1.01, True, False, float("nan"), float("inf"), float("-inf"), "0.05"],
+)
+def test_validate_max_boundary_ratio_rejects_invalid_values(raw: Any) -> None:
+    assert _code(plan.validate_max_boundary_ratio, raw) == "reduce.invalid_override"
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(None, 0), (0, 0), (8, 8)])
+def test_validate_fill_holes_sides_accepts_valid_values(raw: Any, expected: int) -> None:
+    assert plan.validate_fill_holes_sides(raw) == expected
+
+
+@pytest.mark.parametrize("raw", [-1, True, False, 1.5, "8"])
+def test_validate_fill_holes_sides_rejects_invalid_values(raw: Any) -> None:
+    assert _code(plan.validate_fill_holes_sides, raw) == "reduce.invalid_override"
+
+
+def test_check_boundary_ratios_passes_at_limit_and_honors_exemptions() -> None:
+    plan.check_boundary_ratios({"A": 0.05, "Sheet": 0.90}, 0.05, exempt={"Sheet"})
+
+
+def test_check_boundary_ratios_raises_shredded_mesh_with_part_and_limit() -> None:
+    with pytest.raises(ReduceError) as caught:
+        plan.check_boundary_ratios({"Hull": 0.02, "Tank": 0.495}, 0.05)
+    error = caught.value
+    assert error.code == "reduce.shredded_mesh"
+    assert error.target == "Tank"
+    assert "Tank" in error.message
+    assert "49.50%" in error.message
+    assert "5.00%" in error.message
