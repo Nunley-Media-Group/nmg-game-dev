@@ -72,6 +72,8 @@ def bake_channel(
     targets: Sequence[bpy.types.Image],
     channel: str,
     size: int,
+    *,
+    allow_ao_fallback: bool = True,
 ) -> None:
     """Bake one channel of every source material into targets[i], one source per pass.
 
@@ -97,6 +99,7 @@ def bake_channel(
                     slots[slot_index] = copies[index_of[material.as_pointer()]]
         _select(meshes)
         cleared: set[int] = set()
+        fallback_targets: set[int] = set()
         ao_guard = (
             _ao_environment(meshes, bpy.context.scene)
             if channel == "AO"
@@ -116,7 +119,12 @@ def bake_channel(
                     save_mode="INTERNAL",
                     **(_NORMAL_KWARGS if channel == "N" else {}),
                 )
-                if channel == "AO" and _image_is_flat_ao(targets[active]):
+                if (
+                    channel == "AO"
+                    and allow_ao_fallback
+                    and (image_key in fallback_targets or _image_is_flat_ao(targets[active]))
+                ):
+                    fallback_targets.add(image_key)
                     fallback = _ao_emit_fallback(
                         meshes,
                         copies,

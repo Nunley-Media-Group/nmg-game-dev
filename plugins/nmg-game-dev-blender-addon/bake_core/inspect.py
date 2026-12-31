@@ -101,12 +101,18 @@ def inspect_material(material: bpy.types.Material) -> None:
 
 
 def classify_already_baked(
-    material: bpy.types.Material, asset: str, part: str
+    material: bpy.types.Material,
+    asset: str,
+    part: str,
+    *,
+    allow_body_name: bool = False,
 ) -> AlreadyBakedInfo | None:
     """Classify a material as already-baked PBR when upstream uses only ``ALLOWED_UPSTREAM``.
 
     Requires at least two distinct PBR roles (among ``BC``, ``N``, ``ORM``) backed by valid image
-    datablocks so single-albedo-image authored materials continue baking normally.
+    datablocks so single-albedo-image authored materials continue baking normally. When
+    ``allow_body_name=True`` (merged multi-material assets), ``T_<Asset>_Body_<Role>`` is also
+    accepted as a valid contract name.
     """
     tree = material.node_tree
     if tree is None:
@@ -145,7 +151,10 @@ def classify_already_baked(
         if image is None:
             continue
         expected = contract_texture_name(asset, part, role)
-        if image.name != expected:
+        valid_names = {expected}
+        if allow_body_name:
+            valid_names.add(contract_texture_name(asset, "Body", role))
+        if image.name not in valid_names:
             misnamed.append((image.name, expected))
     return AlreadyBakedInfo(
         material=material,
@@ -159,12 +168,14 @@ def check_misnamed_datablocks(
     sources: Sequence[bpy.types.Material],
     asset: str,
     parts: Sequence[str],
+    *,
+    allow_body_name: bool = False,
 ) -> list[AlreadyBakedInfo]:
     """Raise ``bake.misnamed_image_datablocks`` if any already-baked material is misnamed."""
     detected: list[AlreadyBakedInfo] = []
     entries: list[str] = []
     for source, part in zip(sources, parts, strict=True):
-        info = classify_already_baked(source, asset, part)
+        info = classify_already_baked(source, asset, part, allow_body_name=allow_body_name)
         if info is None:
             continue
         detected.append(info)

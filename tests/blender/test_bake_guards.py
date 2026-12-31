@@ -388,3 +388,132 @@ def test_ac3_exception_inside_bake_channel_restores_ao_environment(
         bpy.data.images.remove(img)
         scene.world = previous_world
         bpy.data.worlds.remove(world)
+
+
+def test_ac3_merged_atlas_runs_ao_emit_fallback_on_every_pass(
+    enabled_addon: str, core: Any, tmp_path: Path, budgets: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC3: on a merged shared atlas, every material pass runs EMIT fallback after pass 0 trips."""
+    bake_mod = importlib.import_module(f"{enabled_addon}.bake_core.bake")
+    mats = [procedural_material("M_Crate_Wood"), procedural_material("M_Crate_Metal")]
+    collection = build_asset("Crate", mats, cuts=2)
+    meshes = [collection.objects[0]]
+    img = bake_mod.new_channel_image("__nmg_merged_ao", 64)
+    real_bake = bpy.ops.object.bake
+    events: list[tuple[str, bool]] = []
+
+    def _stub_bake(*args: Any, **kwargs: Any) -> Any:
+        bake_type = kwargs.get("type", "")
+        active_mat = bpy.context.active_object.active_material
+        is_emit_fb = bool(active_mat and active_mat.name.startswith("__nmg_bake_AO_emit_"))
+        events.append((bake_type, is_emit_fb))
+        if bake_type == "AO":
+            node = active_mat.node_tree.nodes.get(bake_mod.TARGET_NODE)
+            if node is not None and node.image is not None and kwargs.get("use_clear", False):
+                w, h = node.image.size
+                node.image.pixels.foreach_set(np.ones((h, w, 4), dtype=np.float32).ravel())
+            return {"FINISHED"}
+        if is_emit_fb:
+            # Write non-flat AO on pass 0 so pass 1's whole-image check would return False.
+            node = active_mat.node_tree.nodes.get(bake_mod.TARGET_NODE)
+            if node is not None and node.image is not None and kwargs.get("use_clear", False):
+                w, h = node.image.size
+                buf = np.full((h, w, 4), [0.6, 0.6, 0.6, 1.0], dtype=np.float32)
+                buf[0, 0, :3] = 0.2
+                node.image.pixels.foreach_set(buf.ravel())
+            return {"FINISHED"}
+        return real_bake(*args, **kwargs)
+
+    monkeypatch.setattr(bpy.ops.object, "bake", _stub_bake)
+    try:
+        bake_mod.bake_channel(meshes, mats, [img, img], "AO", 64)
+        emit_fallbacks = [e for e in events if e == ("EMIT", True)]
+        assert len(emit_fallbacks) == 2, events
+    finally:
+        bpy.data.images.remove(img)
+
+
+def test_ac1_merged_contract_named_body_material_is_accepted(
+    enabled_addon: str, core: Any, tmp_path: Path, budgets: str
+) -> None:
+    """AC1: a merged multi-material asset with T_<Asset>_Body_* datablocks is not rejected."""
+    inspect_mod = importlib.import_module(f"{enabled_addon}.bake_core.inspect")
+    mat_a, _ = _baked_pbr_material("M_Crate_Wood", "T_Crate_Body")
+    mat_b, _ = _baked_pbr_material("M_Crate_Metal", "T_Crate_Body")
+    # Reuse the shared T_Crate_Body_* datablocks (no .001 suffix).
+    for node in mat_b.node_tree.nodes:
+        if node.type == "TEX_IMAGE" and node.image is not None:
+            base = node.image.name.split(".")[0]
+            node.image = bpy.data.images[base]
+    detected = inspect_mod.check_misnamed_datablocks(
+        [mat_a, mat_b], "Crate", ["Wood", "Metal"], allow_body_name=True
+    )
+    assert len(detected) == 2
+    assert all(info.misnamed == [] for info in detected)
+
+
+def test_ac2_rename_only_rejects_material_missing_orm_and_cleans_partials(
+    core: Any, tmp_path: Path, budgets: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC2: rename_only rejects incomplete PBR sets and discards partial PNGs on mid-loop error."""
+    mat, _ = _baked_pbr_material("M_Crate_Body", "LowboySrc")
+    # Unlink ORM from Principled BSDF so only BC and N are wired.
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    for socket_name in ("Roughness", "Metallic"):
+        for link in list(bsdf.inputs[socket_name].links):
+            mat.node_tree.links.remove(link)
+    build_asset("Crate", [mat])
+    with pytest.raises(core.BakeError) as info:
+        core.bake_asset(
+            "Crate", "standard_prop", tmp_path / "missing", budgets, "CPU", 4, rename_only=True
+        )
+    assert info.value.code == "bake.misnamed_image_datablocks"
+    assert "ORM" in info.value.message
+
+    clear_scene()
+    mat2, _ = _baked_pbr_material("M_Crate_Body", "LowboySrc")
+    build_asset("Crate", [mat2])
+    core_mod = importlib.import_module(f"{core.__package__}.core")
+    real_save = core_mod._save_image_copy
+    calls = 0
+
+    def _fail_second(image: Any, path: Path, *, max_px: int) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("disk full")
+        real_save(image, path, max_px=max_px)
+
+    monkeypatch.setattr(core_mod, "_save_image_copy", _fail_second)
+    with pytest.raises(core.BakeError) as err_info:
+        core.bake_asset(
+            "Crate", "standard_prop", tmp_path / "partial", budgets, "CPU", 4, rename_only=True
+        )
+    assert err_info.value.reason == "internal_error"
+    assert not list((tmp_path / "partial" / "Desktop").glob("*.png"))
+    assert not list((tmp_path / "partial" / "Mobile").glob("*.png"))
+
+
+def test_ac3_is_self_occluding_convex_multi_object_and_disconnected(enabled_addon: str) -> None:
+    """AC3: convex cube is not self-occluding; multi-object and disconnected islands are."""
+    proof_mod = importlib.import_module(f"{enabled_addon}.bake_core.proof")
+    crate = build_asset("Crate", [procedural_material("M_Crate_Body")])
+    assert proof_mod.is_self_occluding(list(crate.objects)) is False
+
+    # Adding a second cube creates a multi-object self-occluding collection.
+    bpy.ops.mesh.primitive_cube_add(size=0.5, location=(0.8, 0.0, 0.0))
+    extra = bpy.context.active_object
+    assert extra is not None
+    for col in list(extra.users_collection):
+        col.objects.unlink(extra)
+    crate.objects.link(extra)
+    assert proof_mod.is_self_occluding(list(crate.objects)) is True
+
+    # Two disconnected cube islands inside one mesh object are also self-occluding.
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in list(crate.objects):
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = crate.objects[0]
+    bpy.ops.object.join()
+    assert len(crate.objects) == 1
+    assert proof_mod.is_self_occluding(list(crate.objects)) is True

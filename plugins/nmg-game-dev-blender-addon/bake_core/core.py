@@ -164,7 +164,7 @@ def _bake(
         )
 
     # Refuse silent re-bakes of already-baked PBR materials with misnamed datablocks (#387).
-    check_misnamed_datablocks(sources, collection_name, individual_names)
+    check_misnamed_datablocks(sources, collection_name, individual_names, allow_body_name=merged)
 
     names = rewire.part_names(sources, collection_name, merged)
     out.mkdir(parents=True, exist_ok=True)
@@ -407,7 +407,14 @@ def _bake_tiling(
                     for channel in bake.CHANNELS
                 }
                 for channel in bake.CHANNELS:
-                    bake.bake_channel([tile], [source], [images[channel]], channel, size)
+                    bake.bake_channel(
+                        [tile],
+                        [source],
+                        [images[channel]],
+                        channel,
+                        size,
+                        allow_ao_fallback=False,
+                    )
         finally:
             bpy.data.objects.remove(tile, do_unlink=True)
             bpy.data.meshes.remove(mesh)
@@ -458,70 +465,75 @@ def _rename_only(
     channel_reports: dict[str, Any] = {}
     with BakeState(collection, meshes) as state:
         state.track_names([*sources, *rewire.contract_images(sources), *tracked_images])
-        rewire.retire(sources)
-        replacements: dict[int, bpy.types.Material] = {}
-        desktop_dir = out / "Desktop"
-        mobile_dir = out / "Mobile"
-        desktop_dir.mkdir(parents=True, exist_ok=True)
-        mobile_dir.mkdir(parents=True, exist_ok=True)
-        mobile_limit = min(mobile_px, desktop_px)
-        for info in infos:
-            # Measure pre-rename stats directly from source pixels (zero Cycles / gamma shift).
-            bc_rgba = pack.read_rgba(info.channel_images["BC"])
-            orm_rgba = pack.read_rgba(info.channel_images["ORM"])
-            pre_post = {
-                "BC": bc_rgba[..., :3],
-                "R": orm_rgba[..., 1],
-                "M": orm_rgba[..., 2],
-                "AO": orm_rgba[..., 0],
-            }
-            ch_report = proof.compare_channels(pre_post, pre_post, check_ao_flat=False)
-            mat_name = f"M_{collection_name}_{info.part}"
-            channel_reports[mat_name] = ch_report
+        try:
+            rewire.retire(sources)
+            replacements: dict[int, bpy.types.Material] = {}
+            desktop_dir = out / "Desktop"
+            mobile_dir = out / "Mobile"
+            desktop_dir.mkdir(parents=True, exist_ok=True)
+            mobile_dir.mkdir(parents=True, exist_ok=True)
+            mobile_limit = min(mobile_px, desktop_px)
+            for info in infos:
+                # Measure pre-rename stats directly from source pixels (zero Cycles / gamma shift).
+                bc_rgba = pack.read_rgba(info.channel_images["BC"])
+                orm_rgba = pack.read_rgba(info.channel_images["ORM"])
+                pre_post = {
+                    "BC": bc_rgba[..., :3],
+                    "R": orm_rgba[..., 1],
+                    "M": orm_rgba[..., 2],
+                    "AO": orm_rgba[..., 0],
+                }
+                ch_report = proof.compare_channels(pre_post, pre_post, check_ao_flat=False)
+                mat_name = f"M_{collection_name}_{info.part}"
+                channel_reports[mat_name] = ch_report
 
-            paths: dict[str, dict[str, Path]] = {"desktop": {}, "mobile": {}}
-            for kind in ("BC", "N", "ORM"):
-                image = info.channel_images[kind]
-                file_name = f"T_{collection_name}_{info.part}_{kind}.png"
-                desktop_path = desktop_dir / file_name
-                mobile_path = mobile_dir / file_name
-                _save_image_copy(image, desktop_path, max_px=desktop_px)
-                _save_image_copy(image, mobile_path, max_px=mobile_limit)
-                paths["desktop"][kind] = desktop_path
-                paths["mobile"][kind] = mobile_path
+                paths: dict[str, dict[str, Path]] = {"desktop": {}, "mobile": {}}
+                tex_set = _TextureSet(
+                    info.part, [info.material], [info.material.name], {}, paths=paths
+                )
+                sets.append(tex_set)
+                for kind in ("BC", "N", "ORM"):
+                    image = info.channel_images[kind]
+                    file_name = f"T_{collection_name}_{info.part}_{kind}.png"
+                    desktop_path = desktop_dir / file_name
+                    mobile_path = mobile_dir / file_name
+                    _save_image_copy(image, desktop_path, max_px=desktop_px)
+                    paths["desktop"][kind] = desktop_path
+                    _save_image_copy(image, mobile_path, max_px=mobile_limit)
+                    paths["mobile"][kind] = mobile_path
 
-            material = rewire.rename_and_wire(
-                mat_name,
+                material = rewire.rename_and_wire(
+                    mat_name,
+                    collection_name,
+                    info.part,
+                    info.channel_images,
+                    trim_atlas=is_trim_atlas(info.material),
+                )
+                replacements[info.material.as_pointer()] = material
+            rewire.assign(meshes, replacements)
+            baked_hash = cache.hash_asset(meshes, settings)
+            result = _result(
                 collection_name,
-                info.part,
-                info.channel_images,
-                trim_atlas=is_trim_atlas(info.material),
+                asset_class,
+                mode,
+                False,
+                "none",
+                out,
+                source_hash,
+                baked_hash,
+                desktop_px,
+                mobile_px,
+                sets,
+                {"mean_abs_diff": 0.0, "outlier_ratio": 0.0},
+                None,
+                None,
+                texel_density={},
+                channel_reports=channel_reports,
+                rename_only=True,
             )
-            replacements[info.material.as_pointer()] = material
-            sets.append(
-                _TextureSet(info.part, [info.material], [info.material.name], {}, paths=paths)
-            )
-        rewire.assign(meshes, replacements)
-        baked_hash = cache.hash_asset(meshes, settings)
-        result = _result(
-            collection_name,
-            asset_class,
-            mode,
-            False,
-            "none",
-            out,
-            source_hash,
-            baked_hash,
-            desktop_px,
-            mobile_px,
-            sets,
-            {"mean_abs_diff": 0.0, "outlier_ratio": 0.0},
-            None,
-            None,
-            texel_density={},
-            channel_reports=channel_reports,
-            rename_only=True,
-        )
+        except Exception:
+            _discard_outputs(sets, out)
+            raise
     cache.write_manifest(out, result)
     return result
 
