@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-31
+
+### Features
+
+- Protected finished materials from accidental re-baking, added an opt-in rename-only option, and added automatic shading and color checks. (#387)
+
 ## [0.67.0] - 2026-12-31
 
 ### Features
