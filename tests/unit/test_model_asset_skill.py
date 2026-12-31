@@ -97,8 +97,7 @@ def test_consumer_doc_names_the_loop_rules_and_codes() -> None:
     text = DOC.read_text(encoding="utf-8")
     for rule in ("floating", "non_manifold", "over_budget", "interpenetration"):
         assert f"`{rule}`" in text, f"the doc does not name the {rule} rule"
-    assert re.search(r"`interpenetration`\s*\|\s*No\b", text), "interpenetration must not block"
-    for rule in ("floating", "non_manifold", "over_budget"):
+    for rule in ("floating", "non_manifold", "over_budget", "interpenetration"):
         assert re.search(rf"`{rule}`\s*\|\s*Yes\b", text), f"{rule} must block"
     for code in ("inspect.collection_missing", "inspect.unknown_asset_class"):
         assert code in text, f"the doc does not name {code}"
