@@ -44,3 +44,13 @@ Feature: Finalize bake step bakes authored materials through the one bake implem
     When channel proof compares pre-bake and post-bake arrays
     Then channels "BC,R,M" fail the delta tolerance gate
     And the formatted channel failure reports pre, post, and delta values
+
+  Scenario: Mirror-white metallic over 15 percent emits an advisory washout warning (#393 AC1)
+    Given baked texture buffers with 20 percent mirror-white metallic texels
+    When advisory PBR washout lint evaluates the material "M_Lowboy_Body"
+    Then an advisory warning "pbr.mirror_metallic_washout" is emitted with coverage percentage and Godot remediation
+
+  Scenario: Mirror-white metallic at or below 15 percent emits no washout warning (#393 AC2)
+    Given baked texture buffers with 15 percent mirror-white metallic texels
+    When advisory PBR washout lint evaluates the material "M_Crate_Trim"
+    Then no advisory washout warning is emitted

@@ -36,6 +36,22 @@ def _load_channel_proof() -> Any:
 
 
 _channel_proof = _load_channel_proof()
+_PBR_LINT_PATH = _CHANNEL_PROOF_PATH.with_name("pbr_lint.py")
+
+
+def _load_pbr_lint() -> Any:
+    name = "nmg_pbr_lint_bdd"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, _PBR_LINT_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_pbr_lint = _load_pbr_lint()
 
 
 @scenario(
@@ -326,3 +342,61 @@ def _formatted_delta_failure(delta_state: dict[str, Any]) -> None:
     msg = _channel_proof.format_delta_failure("M_Lowboy_Body", delta_state["report"])
     for token in ("pre=", "post=", "delta="):
         assert token in msg
+
+
+@scenario(
+    "texture_bake.feature",
+    "Mirror-white metallic over 15 percent emits an advisory washout warning (#393 AC1)",
+)
+def test_mirror_metallic_washout_warning() -> None:
+    """#393 AC1: >15% mirror-white metallic triggers non-blocking pbr.mirror_metallic_washout."""
+
+
+@scenario(
+    "texture_bake.feature",
+    "Mirror-white metallic at or below 15 percent emits no washout warning (#393 AC2)",
+)
+def test_mirror_metallic_washout_clean() -> None:
+    """#393 AC2: <=15% mirror-white metallic emits no washout warning."""
+
+
+@given(
+    parsers.parse("baked texture buffers with {pct:d} percent mirror-white metallic texels"),
+    target_fixture="pbr_state",
+)
+def _pbr_buffers(pct: int) -> dict[str, Any]:
+    bc = np.full((100, 3), 0.3, dtype=np.float32)
+    metal = np.zeros(100, dtype=np.float32)
+    rough = np.full(100, 0.6, dtype=np.float32)
+    bc[:pct] = (0.96, 0.96, 0.96)
+    metal[:pct] = 1.0
+    rough[:pct] = 0.14
+    return {"bc": bc, "metal": metal, "rough": rough}
+
+
+@when(parsers.parse('advisory PBR washout lint evaluates the material "{material_name}"'))
+def _eval_pbr_lint(pbr_state: dict[str, Any], material_name: str) -> None:
+    pbr_state["warning"] = _pbr_lint.check_mirror_metallic_washout(
+        material_name,
+        pbr_state["bc"],
+        pbr_state["metal"],
+        pbr_state["rough"],
+    )
+
+
+@then(
+    parsers.parse(
+        'an advisory warning "{rule}" is emitted with coverage percentage and Godot remediation'
+    )
+)
+def _pbr_warning_emitted(pbr_state: dict[str, Any], rule: str) -> None:
+    warning = pbr_state["warning"]
+    assert warning is not None
+    assert warning["rule"] == rule
+    assert warning["coverage_pct"] == 20.0
+    assert "ReflectionProbe" in warning["remediation"]
+
+
+@then("no advisory washout warning is emitted")
+def _pbr_warning_absent(pbr_state: dict[str, Any]) -> None:
+    assert pbr_state["warning"] is None

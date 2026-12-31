@@ -69,3 +69,9 @@ Feature: Launch options, smoke runs, and screenshots for Godot games
     Then Godot received "--nmg-shot-on=rider_thrown,impact_word" and the result JSON lists both shots
     And an unrequested event shot fails with "shot.not_requested" naming the missing shot
     And an invalid event shot name fails before launch with "shot.invalid_on"
+
+  @SCN010
+  Scenario: verify_visuals captures settled cutscene and hero-asset shots with zero exit leaks
+    Given a consumer Godot project with a verify_visuals manifest for "cam_garage_settled" and "hero_lowboy_asphalt"
+    When "python -m nmg_game_dev.godot verify-visuals" runs against the manifest
+    Then every labeled PNG is saved via NmgLaunch with zero exit_warnings

@@ -341,3 +341,37 @@ def test_issue142_repeated_bake_leaves_no_suffixed_contract_image(
     suffixed = [name for name in names if re.fullmatch(r"T_Crate_Body_(BC|N|ORM)\.\d+", name)]
     assert suffixed == []
     assert "T_Crate_Body_BC_Src2" in names
+
+
+def test_issue393_mirror_white_metallic_emits_advisory_warning(
+    core: Any, tmp_path: Path, budgets: str
+) -> None:
+    """#393 AC1: mirror-white metallic (>15%) succeeds with pbr.mirror_metallic_washout warning."""
+    material = plain_material("M_Crate_Chrome", (0.96, 0.96, 0.96))
+    bsdf = next(node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Metallic"].default_value = 1.0
+    bsdf.inputs["Roughness"].default_value = 0.14
+    build_asset("Crate", [material])
+
+    result = core.bake_asset("Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4)
+
+    rules = [item["rule"] for item in result["warnings"]]
+    assert "pbr.mirror_metallic_washout" in rules
+    warning = next(
+        item for item in result["warnings"] if item["rule"] == "pbr.mirror_metallic_washout"
+    )
+    assert warning["coverage_pct"] > 15.0
+    assert "ReflectionProbe" in warning["remediation"]
+
+
+def test_issue393_matte_material_emits_no_washout_warning(
+    core: Any, tmp_path: Path, budgets: str
+) -> None:
+    """#393 AC2: normal matte material emits no pbr.mirror_metallic_washout warning."""
+    build_asset("Crate", [plain_material("M_Crate_Matte", (0.4, 0.4, 0.4))])
+
+    result = core.bake_asset("Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4)
+
+    assert [
+        item for item in result["warnings"] if item["rule"] == "pbr.mirror_metallic_washout"
+    ] == []
