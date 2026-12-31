@@ -271,3 +271,24 @@ def test_render_rejects_cycles_and_unknown_view(core: Any, tmp_path: Path) -> No
             "Crate", tmp_path, resolution=RESOLUTION, views=("end_on",), end_on_axis=(0, 0, 0)
         )
     assert axis_err.value.code == "render.invalid_axis"
+
+    with pytest.raises(core.ContractError) as focus_err:
+        core.render_review(
+            "Crate", tmp_path, resolution=RESOLUTION, views=("macro",), focus_point=(0.0, 0.0)
+        )
+    assert focus_err.value.code == "render.invalid_focus_point"
+
+
+def test_render_clay_orthos_fails_before_writing_when_baseline_missing(
+    core: Any, tmp_path: Path
+) -> None:
+    clear_scene()
+    _build_collection_with_box("Target", 1.0, (0.0, 0.0, 0.5))
+    out_dir = tmp_path / "clay_missing"
+
+    with pytest.raises(core.ContractError) as err:
+        core.render_clay_orthos(
+            "Target", out_dir, resolution=RESOLUTION, baseline_collection="NoSuchBaseline"
+        )
+    assert err.value.code == "render.asset_missing"
+    assert not out_dir.exists() or list(out_dir.iterdir()) == []

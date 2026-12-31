@@ -207,6 +207,10 @@ def test_ac3_measure_receiving_cavity_c_pocket_and_blocked_axis(
         core.measure_receiving_cavity(pocket, (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     assert info.value.code == "inspect.invalid_axis"
 
+    with pytest.raises(contract_error) as origin_err:
+        core.measure_receiving_cavity(pocket, (0.0, 0.0), (0.0, 1.0, 0.0))
+    assert origin_err.value.code == "inspect.invalid_axis"
+
 
 def test_ac3_inspect_bone_local_slices_measures_18_deg_tilt(core: Any, contract_error: Any) -> None:
     """AC3: skinned mesh tilted 18° around bone local Y reports tilt within 1°."""
@@ -250,6 +254,21 @@ def test_ac3_inspect_bone_local_slices_measures_18_deg_tilt(core: Any, contract_
     with pytest.raises(contract_error) as info:
         core.inspect_bone_local_slices(hand_mesh, arm_obj, "missing_bone")
     assert info.value.code == "inspect.bone_missing"
+
+    # Mesh without matching vertex group fails loudly unless use_all_vertices or bone-parented.
+    hand_mesh.vertex_groups.clear()
+    with pytest.raises(contract_error) as vg_err:
+        core.inspect_bone_local_slices(hand_mesh, arm_obj, "hand_l")
+    assert vg_err.value.code == "inspect.vertex_group_missing"
+
+    # With vertex group cleared the Armature modifier no longer tracks the posed bone, so reset
+    # the pose rotation to verify use_all_vertices=True still measures the 18° bone-local tilt.
+    arm_obj.pose.bones["hand_l"].rotation_euler = (0.0, 0.0, 0.0)
+    all_verts = core.inspect_bone_local_slices(
+        hand_mesh, arm_obj, "hand_l", num_slices=2, use_all_vertices=True
+    )
+    assert all_verts["vertex_count"] == 8
+    assert all_verts["overall_tilt_deg"] == pytest.approx(18.0, abs=1.0)
 
 
 def test_ac4_render_cross_section_slice_highlights_overlap_and_cleans_up(

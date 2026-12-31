@@ -176,13 +176,20 @@ def render_clay_orthos(
     and/or ``sibling_collection`` are provided, writes labeled side-by-side comparison sheets
     without ever invoking Cycles.
     """
-    target = bpy.data.collections.get(collection_name)
-    if target is None:
-        raise ContractError(
-            "render.asset_missing",
-            f"No collection named {collection_name} is in the open file.",
-            "Open the file that holds the asset, or create its collection, then rerun.",
-        )
+    for role, name in (
+        ("target", collection_name),
+        ("baseline", baseline_collection),
+        ("sibling", sibling_collection),
+    ):
+        if name is None:
+            continue
+        if bpy.data.collections.get(name) is None:
+            raise ContractError(
+                "render.asset_missing",
+                f"No collection named {name} is in the open file.",
+                f"Verify the {role} collection name before running render_clay_orthos.",
+            )
+    target = bpy.data.collections[collection_name]
     view_tuple = tuple(views)
     view_specs = {view: _resolve_view_spec(view) for view in view_tuple}
     folder = Path(out_dir)
@@ -453,7 +460,14 @@ def _compute_view_framing(
     center = default_center
     distance = default_distance
     if focus_point is not None:
-        center = Vector(tuple(float(c) for c in focus_point))
+        focus_vals = tuple(float(c) for c in focus_point)
+        if len(focus_vals) != 3 or not all(math.isfinite(c) for c in focus_vals):
+            raise ContractError(
+                "render.invalid_focus_point",
+                f"focus_point {focus_point!r} must be a finite 3D coordinate.",
+                "Pass a (x, y, z) world-space coordinate for focus_point.",
+            )
+        center = Vector(focus_vals)
     half_fov = math.atan((SENSOR_MM / 2) / FOCAL_MM)
     if spec.macro or focus_radius is not None:
         radius = (

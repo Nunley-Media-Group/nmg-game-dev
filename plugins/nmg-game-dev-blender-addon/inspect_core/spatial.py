@@ -30,7 +30,7 @@ from ..utils.budgets import (
     BudgetOverrideError,
     resolve_budget,
 )
-from .penetration import _point_in_aabb, point_inside_bvh
+from .penetration import point_in_aabb, point_inside_bvh
 
 DEFAULT_GAP_TOLERANCE: Final = 0.001
 OVERLAP_ALLOW_PROPERTY: Final = "nmg_allow_overlap"
@@ -348,7 +348,7 @@ def _any_inside(source: _Part, target: _Part, gap_tolerance: float) -> bool:
     ):
         return False
     for point in source.world:
-        if not _point_in_aabb(point, target.lo, target.hi):
+        if not point_in_aabb(point, target.lo, target.hi):
             continue
         nearest, _normal, _idx, distance = target.tree.find_nearest(point)
         if nearest is None or distance is None or distance <= gap_tolerance:

@@ -185,11 +185,26 @@ def test_operator_accepts_allowed_overlaps_and_rejects_bad_syntax(enabled_addon:
     stored = json.loads(bpy.context.scene.nmg_game_dev.last_result)
     assert stored["passed"] is True
 
+    assert bpy.ops.nmggamedev.inspect_spatial(
+        collection_name="Clean",
+        asset_class="small_prop",
+        allowed_overlaps=json.dumps([["SM_Clean_Top", "SM_Clean_Overlap"]]),
+    ) == {"FINISHED"}
+    stored_json = json.loads(bpy.context.scene.nmg_game_dev.last_result)
+    assert stored_json["passed"] is True
+
     with pytest.raises(RuntimeError, match="inspect.invalid_allowed_overlaps"):
         bpy.ops.nmggamedev.inspect_spatial(
             collection_name="Clean",
             asset_class="small_prop",
             allowed_overlaps="missing_colon",
+        )
+
+    with pytest.raises(RuntimeError, match="inspect.invalid_allowed_overlaps"):
+        bpy.ops.nmggamedev.inspect_spatial(
+            collection_name="Clean",
+            asset_class="small_prop",
+            allowed_overlaps="[not valid json",
         )
 
 

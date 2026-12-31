@@ -134,8 +134,8 @@ def compute_receiving_cavity(
     if pts.ndim != 2 or pts.shape[1] != 3 or len(pts) == 0:
         raise ValueError("points must be a non-empty (N, 3) array.")
     origin = np.asarray(axis_origin, dtype=np.float64)
-    if origin.shape != (3,):
-        raise ValueError(f"Expected a 3D origin, got shape {origin.shape}.")
+    if origin.shape != (3,) or not bool(np.all(np.isfinite(origin))):
+        raise ValueError(f"Expected a finite 3D origin, got shape {origin.shape}.")
     u, v, w = build_orthonormal_frame(axis_dir)
 
     rel = pts - origin
@@ -188,7 +188,7 @@ def compute_receiving_cavity(
     }
 
 
-def _point_in_aabb(point: Any, lo: Any, hi: Any) -> bool:
+def point_in_aabb(point: Any, lo: Any, hi: Any) -> bool:
     return lo.x <= point.x <= hi.x and lo.y <= point.y <= hi.y and lo.z <= point.z <= hi.z
 
 
@@ -203,7 +203,7 @@ def point_inside_bvh(
     """Return True when ``point`` lies inside a closed BVH surface via 3-ray parity majority."""
     from mathutils import Vector
 
-    if not _point_in_aabb(point, lo, hi):
+    if not point_in_aabb(point, lo, hi):
         return False
 
     inside_votes = 0
@@ -372,7 +372,7 @@ def measure_penetration(
             ):
                 continue
             for v_idx, pt in enumerate(world):
-                if not _point_in_aabb(pt, tgt_lo, tgt_hi):
+                if not point_in_aabb(pt, tgt_lo, tgt_hi):
                     continue
                 nearest, _normal, _f_idx, distance = tgt_tree.find_nearest(pt)
                 if nearest is None or distance is None or distance <= effective_tol_m:
@@ -457,6 +457,12 @@ def measure_receiving_cavity(
     world, _tris, tree, lo, hi = data
 
     origin = np.asarray(axis_origin, dtype=np.float64)
+    if origin.shape != (3,) or not bool(np.all(np.isfinite(origin))):
+        raise ContractError(
+            "inspect.invalid_axis",
+            f"axis_origin must be a finite 3D coordinate, got shape {origin.shape}.",
+            "Pass a finite (x, y, z) origin coordinate.",
+        )
     pts_np = np.array([(v.x, v.y, v.z) for v in world], dtype=np.float64)
     along_vals = (pts_np - origin) @ w_arr
     slab_lo = float(np.min(along_vals)) if min_along is None else float(min_along)
