@@ -94,8 +94,12 @@ def _seam(geometry: Any, mesh: Any) -> tuple[set[Corners], list[Vector]]:
     return faces, midpoints
 
 
-def _findings(geometry: Any, name: str, mesh: Any) -> dict[str, dict[str, Any]]:
-    return {item["rule"]: item for item in geometry.geometry_findings(name, mesh)}
+def _findings(
+    geometry: Any, name: str, mesh: Any, *, open_sheet: bool = False
+) -> dict[str, dict[str, Any]]:
+    return {
+        item["rule"]: item for item in geometry.geometry_findings(name, mesh, open_sheet=open_sheet)
+    }
 
 
 def _snapshot(mesh: Any) -> tuple[list[tuple[float, ...]], list[tuple[int, ...]]]:
@@ -197,13 +201,13 @@ def test_scn005_open_quad_is_unaffected(geometry: Any, meshes: Any) -> None:
     corners = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
     bm.faces.new([bm.verts.new(co) for co in corners])
     mesh = to_mesh("Quad", bm)
-    assert _findings(geometry, "Quad", mesh) == {}
+    assert _findings(geometry, "Quad", mesh, open_sheet=True) == {}
 
     repair = meshes.clean_mesh(mesh)
 
     assert _twist_faces(repair) == 0
     assert len(mesh.polygons) == 1
-    assert _findings(geometry, "Quad", mesh) == {}
+    assert _findings(geometry, "Quad", mesh, open_sheet=True) == {}
 
 
 def test_scn005_inside_out_cube_is_unaffected(geometry: Any, meshes: Any) -> None:

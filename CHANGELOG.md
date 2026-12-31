@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-31
+
+### Features
+
+- Added automatic checks to catch stray vertex color layers and shredded mesh seams before export, and stripped unused color layers during cleanup. (#389)
+
 ## [0.68.0] - 2026-12-31
 
 ### Features

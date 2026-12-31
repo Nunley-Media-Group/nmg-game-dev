@@ -168,7 +168,14 @@ def test_scn002_desktop_cleanup_keeps_validate_passing(
 
     core.cleanup_desktop("Klein")
 
-    assert _geometry_findings(contract, "SM_Klein", ("geometry.",)) == []
+    # Deleting the unorientable twist seam cuts the Klein bottle open, so #389's
+    # geometry.shredded_mesh legitimately flags the resulting seam opening; every rule from
+    # #232/#243 (normals, twist_seam, loose, zero_area, duplicates) must remain clean.
+    original_rules = ("geometry.loose", "geometry.zero_area", "geometry.duplicates", NORMALS, TWIST)
+    assert _geometry_findings(contract, "SM_Klein", original_rules) == []
+    assert _geometry_findings(contract, "SM_Klein", ("geometry.shredded_mesh",)) == [
+        ("geometry.shredded_mesh", "SM_Klein")
+    ]
 
 
 # ---------------------------------------------------------------------------
