@@ -14,6 +14,7 @@ Each test function's name encodes the T015* sub-task and covering AC:
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
 import tomllib
@@ -28,7 +29,6 @@ from _scaffold_contract import (
     EXPECTED_VERSION,
     GODOT_PLUGIN_CFG,
     REPO_FIXTURE_REFERENCES,
-    REPO_ROOT,
     REQUIRED_DIRS,
     REQUIRED_SERVERS,
     SESSION_START_SCRIPTS,
@@ -151,29 +151,6 @@ def test_mcp_json_other_entries_keep_their_wiring(mcp_data: dict[str, Any], serv
     assert wiring == _EXPECTED_WIRING[server], f"{server} wiring changed for #98"
 
 
-MESHY_SOURCE_STRINGS = (
-    "--source meshy",
-    'source="meshy"',
-    "meshy-mcp-server",
-    "MESHY_API_KEY",
-)
-
-STEERING_SNIPPETS = sorted((REPO_ROOT / "steering" / "snippets").glob("*.md"))
-
-
-def test_steering_snippets_found() -> None:
-    # Guards the parametrized scan below against silently running over zero files.
-    assert STEERING_SNIPPETS, "no steering/snippets/*.md files found to scan"
-
-
-@pytest.mark.parametrize("snippet", STEERING_SNIPPETS, ids=lambda p: p.name)
-@pytest.mark.parametrize("banned", MESHY_SOURCE_STRINGS)
-def test_steering_snippets_do_not_offer_meshy(snippet: pathlib.Path, banned: str) -> None:
-    assert banned not in snippet.read_text(), (
-        f"{snippet.name} offers Meshy as a source (found {banned!r})"
-    )
-
-
 @pytest.mark.parametrize("artifact", CONSUMER_FACING)
 @pytest.mark.parametrize(
     "banned",
@@ -274,57 +251,57 @@ def test_plugin_cfg_version_parser_reads_only_the_plugin_section(tmp_path: pathl
     assert godot_plugin_cfg_version(cfg) == "1.2.3"
 
 
-# --- #249: the steering snippets describe the Godot gates and version files -------------------
+# --- nmg-sdlc v6: AGENTS.md versioning table and .agents/sdlc-hooks.json gates ---------------
 
 
-def _tech_snippet() -> str:
-    text: str = (REPO_ROOT / "steering" / "snippets" / "project-tech.md").read_text(
-        encoding="utf-8"
+def _load_sdlc_hooks(repo_root: pathlib.Path) -> dict[str, dict[str, Any]]:
+    data: dict[str, Any] = json.loads(
+        (repo_root / ".agents" / "sdlc-hooks.json").read_text(encoding="utf-8")
     )
-    return text
+    hooks: dict[str, dict[str, Any]] = {}
+    for entries in data["hooks"].values():
+        for entry in entries:
+            hooks.setdefault(entry["id"], entry)
+    return hooks
 
 
-def test_tech_versioning_table_lists_the_godot_plugin_cfg() -> None:
-    versioning = _tech_snippet().split("## Versioning", 1)[1].split("\n## ", 1)[0]
+def test_agents_versioning_table_lists_all_mirrors(agents_md_text: str) -> None:
+    versioning = agents_md_text.split("## Versioning", 1)[1].split("\n## ", 1)[0]
     rows = [line for line in versioning.splitlines() if line.startswith("| `")]
     files = [row.split("|")[1].strip() for row in rows]
-    assert files[:4] == [
+    assert files == [
         "`VERSION`",
+        "`plugin.json`",
         "`.claude-plugin/plugin.json`",
+        "`.codex-plugin/plugin.json`",
         "`plugins/nmg-game-dev-blender-addon/blender_manifest.toml`",
         "`plugins/nmg-game-dev-godot-addon/addons/nmg_game_dev/plugin.cfg`",
     ]
-    plugin_cfg_row = rows[3]
-    assert "`version`" in plugin_cfg_row
+    assert "`version`" in rows[5]
 
 
-def _gate_rows() -> dict[str, str]:
-    gates = _tech_snippet().split("## Verification Gates", 1)[1].split("\n## ", 1)[0]
-    rows: dict[str, str] = {}
-    for line in gates.splitlines():
-        match = re.match(r"\| `([^`]+)` \|", line)
-        if match:
-            rows[match.group(1)] = line
-    return rows
-
-
-def test_tech_gate_table_registers_gate_godot_headless() -> None:
-    row = _gate_rows()["gate-godot-headless"]
-    for path in (
+def test_sdlc_hooks_register_godot_and_ship_gates(repo_root: pathlib.Path) -> None:
+    hooks = _load_sdlc_hooks(repo_root)
+    expected_ids = {
+        "ruff-check",
+        "ruff-format",
+        "mypy",
+        "gate-mcp-schema",
+        "gate-shellcheck",
+        "plugin-validate",
+        "gate-blender-headless",
+        "gate-godot-headless",
+        "gate-ship-smoke",
+    }
+    assert expected_ids.issubset(hooks)
+    assert "gate-ue-compile" not in hooks
+    assert hooks["gate-godot-headless"]["paths"] == [
         "plugins/nmg-game-dev-godot-addon/**",
         "src/nmg_game_dev/godot/**",
         "tests/godot/**",
         "scripts/run-godot-tests.sh",
-    ):
-        assert f"`{path}`" in row, path
-    assert "GODOT_BIN" in row
-    assert ".cache/godot" in row
-
-
-def test_tech_gate_table_ship_smoke_paths_match_the_manifest() -> None:
-    row = _gate_rows()["gate-ship-smoke"]
-    applies = row.split("|")[2]
-    assert re.findall(r"`([^`]+)`", applies) == [
+    ]
+    assert hooks["gate-ship-smoke"]["paths"] == [
         "skills/ship/**",
         "src/nmg_game_dev/ship/**",
         "scripts/sign-macos.sh",
@@ -333,22 +310,6 @@ def test_tech_gate_table_ship_smoke_paths_match_the_manifest() -> None:
         "src/nmg_game_dev/godot/presets.py",
         "tests/godot/**",
     ]
-
-
-def test_tech_gate_table_has_only_engine_neutral_gates() -> None:
-    assert set(_gate_rows()) == {
-        "repository.tests",
-        "repository.lint",
-        "repository.format",
-        "repository.types",
-        "gate-blender-headless",
-        "gate-godot-headless",
-        "gate-mcp-schema",
-        "gate-shellcheck",
-        "gate-ship-smoke",
-        "plugin.validate",
-        "plugin.session-smoke",
-    }
 
 
 def test_changelog_exists(repo_root: pathlib.Path) -> None:
@@ -371,20 +332,28 @@ def test_claude_md_exists(repo_root: pathlib.Path) -> None:
 @pytest.mark.parametrize(
     "ref",
     [
-        "steering/snippets/project-product.md",
-        "steering/snippets/project-tech.md",
-        "steering/snippets/project-structure.md",
+        "docs/asset-contract.md",
+        "docs/design-contract.md",
+        "docs/onboarding/index.md",
+        "steering/test-selection.md",
+        "REVIEW.md",
+        ".agents/sdlc-hooks.json",
         "/sdlc-draft-issue",
+        "sdlc-deliver",
     ],
 )
 def test_claude_md_references(claude_md_text: str, ref: str) -> None:
     assert ref in claude_md_text, f"AGENTS.md missing required reference: {ref!r}"
 
 
-def test_claude_md_is_pointer_only(claude_md_text: str) -> None:
-    lines = claude_md_text.splitlines()
-    assert len(lines) < 60, (
-        f"AGENTS.md has {len(lines)} lines — likely duplicating steering content"
+def test_claude_md_is_pointer_only(repo_root: pathlib.Path, claude_md_text: str) -> None:
+    agents_lines = claude_md_text.splitlines()
+    assert len(agents_lines) <= 150, (
+        f"AGENTS.md has {len(agents_lines)} lines — exceeds v6 150-line budget"
+    )
+    review_lines = (repo_root / "REVIEW.md").read_text(encoding="utf-8").splitlines()
+    assert len(review_lines) <= 120, (
+        f"REVIEW.md has {len(review_lines)} lines — exceeds v6 120-line budget"
     )
 
 

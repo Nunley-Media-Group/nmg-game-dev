@@ -93,5 +93,5 @@ Feature: Godot 4 is the engine target
   Scenario: The retired engine is gone from nmg-game-dev
     Given this repository's tracked files
     When the retired-engine guard runs
-    Then no file outside specs/, CHANGELOG.md, and the exempt conversion files references the retired engine
-    And steering/manifest.json registers gate-godot-headless and not gate-ue-compile
+    Then no file outside CHANGELOG.md and the exempt conversion files references the retired engine
+    And .agents/sdlc-hooks.json registers gate-godot-headless and not gate-ue-compile

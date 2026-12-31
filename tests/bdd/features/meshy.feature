@@ -125,7 +125,7 @@ Feature: Optional Meshy model generation and retexturing
     Then .mcp.json declares a "meshy" uv run server with no MESHY_API_KEY text and the other four entries unchanged
     And the generate_model description limits pose to characters and creatures with limbs
     And pipeline and finalize sources contain no Meshy code
-    And product steering lists Meshy as an optional opt-in paid source
+    And Meshy documentation lists Meshy as an optional opt-in paid source
 
   @SCN014
   Scenario: The project .env is git-ignored

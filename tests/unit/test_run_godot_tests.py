@@ -749,17 +749,16 @@ def test_cache_folder_is_git_ignored() -> None:
 
 
 def test_gate_is_registered_in_the_manifest() -> None:
-    manifest = json.loads((REPO_ROOT / "steering" / "manifest.json").read_text(encoding="utf-8"))
-    validations = {item["id"]: item for item in manifest["validations"]}
-    gate = validations["gate-godot-headless"]
-    assert gate["provider"] == "builtin.command"
-    assert gate["config"]["program"] == "scripts/run-godot-tests.sh"
-    assert gate["config"]["env"] == ["GODOT_BIN"]
-    assert gate["when"]["include"] == [
+    hooks_cfg = json.loads((REPO_ROOT / ".agents" / "sdlc-hooks.json").read_text(encoding="utf-8"))
+    tier2 = {item["id"]: item for item in hooks_cfg["hooks"]["verify:tier2"]}
+    gate = tier2["gate-godot-headless"]
+    assert gate["command"] == "scripts/run-godot-tests.sh"
+    assert gate["paths"] == [
         "plugins/nmg-game-dev-godot-addon/**",
         "src/nmg_game_dev/godot/**",
         "tests/godot/**",
         "scripts/run-godot-tests.sh",
     ]
-    assert "gate-ue-compile" not in validations
-    assert all(ext["id"] != "project.ue-compile" for ext in manifest["extensions"])
+    all_ids = {item["id"] for entries in hooks_cfg["hooks"].values() for item in entries}
+    assert "gate-ue-compile" not in all_ids
+    assert "project.ue-compile" not in all_ids

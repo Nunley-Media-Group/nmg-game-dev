@@ -2,119 +2,65 @@
 
 ## Project Context
 
-nmg-game-dev is a Blender-first content-generation framework for Godot 4
-games. It ships as a Claude Code plugin, Blender add-on, and Godot add-on,
-with consumer-side onboarding handled by framework skills and templates.
+`nmg-game-dev` is a Blender-first content-generation framework for Godot 4 games.
+It ships as a cross-harness plugin (Claude Code, Google Antigravity, OpenAI Codex),
+Blender add-on, and Godot 4 add-on, with consumer-side onboarding handled by
+framework skills and templates.
 
 Before changing behavior, read:
 
-- `steering/snippets/project-product.md` for the product mission, target users, value
-  proposition, and success metrics.
-- `steering/snippets/project-tech.md` for architecture, supported tool versions, versioning,
-  coding standards, and verification gates.
-- `steering/snippets/project-structure.md` for repository layout, layer boundaries, naming
-  conventions, and file ownership.
+- [`AGENTS.md`](AGENTS.md) for architecture summary, delivery commands, hard invariants,
+  and the `## Versioning` mirror table.
+- [`REVIEW.md`](REVIEW.md) for the fresh-context review checklist and repo-specific
+  defect classes.
+- [`docs/asset-contract.md`](docs/asset-contract.md) and
+  [`docs/design-contract.md`](docs/design-contract.md) for asset and design contracts.
+- [`steering/test-selection.md`](steering/test-selection.md) for targeted Tier 2
+  verification routing.
 
-Existing code and reconciled specs are contribution context. Treat `specs/` as
-the history of accepted product and technical decisions, not just planning
-notes.
+## nmg-sdlc v6 Workflow
 
-## Issue and Spec Workflow
+GitHub issues are the spec — define behavior with observable Given/When/Then
+acceptance criteria and official `blocked-by` edges via REST API. Never commit a
+`specs/` directory.
 
-Start work from a clear GitHub issue with acceptance criteria. Feature and bug
-implementation should flow through nmg-sdlc specs in `specs/`, using the normal
-issue -> spec -> code -> simplify -> verify -> PR path.
+Core skills:
 
-Use `/sdlc-draft-issue` for new work, `/sdlc-write-spec` to create or amend specs,
-`/sdlc-execute` to implement, verify, and deliver an issue, `/sdlc-verify-code` to
-validate, and `/sdlc-open-pr` to deliver the branch.
+- `/sdlc-draft-issue [need]` — analyze code/UX impact, check overlapping issues,
+  and draft or update a GitHub issue with Given/When/Then ACs.
+- `/sdlc-deliver [#N …]` — freeflow end-to-end delivery: Tier 1 + diff hygiene →
+  fresh-context review (`HEAD` stamp) → live Tier 2 proof (`HEAD` stamp) →
+  label-driven `VERSION`/`CHANGELOG.md` bump → pre-push/PR → auto-merge.
+- `/sdlc-onboard` — onboard or upgrade repo `nmg-sdlc` v6 configuration.
+- `/sdlc-retro` — prune stale rules from `AGENTS.md`/`REVIEW.md` and capture new
+  high-signal rules from recent merged PRs.
 
-## Steering Expectations
+## Local Hooks & Pre-Push
 
-Align changes with the steering docs before editing code or specs:
+Deterministic lifecycle hooks live in [`.agents/sdlc-hooks.json`](.agents/sdlc-hooks.json)
+and run via `nmg-sdlc`'s `scripts/run-hooks.mjs`. Enable the local pre-push hook once
+per clone:
 
-- Product work should preserve the Blender-first authoring model,
-  variant-aware asset flow, consumer onboarding path, and automated quality
-  gates.
-- Technical work should keep the Claude Code plugin, Blender add-on, Godot add-on,
-  MCP launchers, and version-managed artifacts in sync.
-- Structural changes should respect the repo layout and the boundary between
-  framework-owned artifacts and consumer-project templates.
-
-If a change intentionally moves away from steering, update the relevant steering
-doc in the same branch and call out the decision in the spec or PR.
+```bash
+git config core.hooksPath .githooks
+```
 
 ## Implementation and Verification
 
-Keep edits scoped to the issue and spec. Update code, specs, tests,
-version-managed metadata, and docs together when the contract requires it.
+Keep edits scoped to the issue. Update code, tests, consumer templates, and docs
+together when a contract spans both framework and consumer projects.
 
-Use the project gates described in `steering/snippets/project-tech.md`, including Python checks,
-BDD scenarios, headless Blender or Godot tests where relevant, and version
-consistency across `VERSION`, `.claude-plugin/plugin.json`, Blender metadata,
-the Godot add-on's `plugin.cfg`, and `pyproject.toml`.
+- **Tier 1 (always)**: `uv run pytest tests/unit tests/bdd -q`, `uv run ruff check .`,
+  `uv run ruff format --check .`, `uv run mypy src tests`, plus
+  `claude plugin validate .` and `nmg-sdlc`'s `validate-plugin.mjs --root .` when
+  plugin manifests, skills, or hooks change.
+- **Tier 2 (runtime/boundary changes)**: run the matching gate(s) from
+  [`steering/test-selection.md`](steering/test-selection.md) (`scripts/run-blender-tests.sh`,
+  `scripts/run-godot-tests.sh`, `scripts/ship-smoke.sh`,
+  `uv run python scripts/validate-mcp-tools.py`).
+- **Tier 3 (pre-release / explicit only)**: `uv run pytest tests/e2e --runslow`.
 
-Consumer-facing behavior should include onboarding or template updates when
-needed, especially for `.claude` consumer artifacts installed by future
-onboarding skills.
-
-## nmg-sdlc Contribution Workflow
-
-Use a linked GitHub issue as the source of truth before implementation starts.
-The issue should include the user story or bug context, BDD-style acceptance
-criteria, functional requirements, scope boundaries, priority, and automation
-suitability. Draft new work with `/sdlc-draft-issue` when that structure is
-missing.
-
-Create or amend the relevant `specs/feature-*` or `specs/bug-*` package before
-editing behavior. Each spec package should include `requirements.md`,
-`design.md`, `tasks.md`, and `feature.gherkin` when applicable, with
-`**Issues**: #N` frontmatter for feature specs. Treat existing code and
-reconciled specs as brownfield context when planning a change.
-
-Before requesting review, confirm the change remains aligned with
-`steering/snippets/project-product.md`, `steering/snippets/project-tech.md`, and `steering/snippets/project-structure.md`. Keep
-implementation scope within the approved spec, avoid unrelated refactors, and
-update framework-owned artifacts plus consumer templates together when the
-contract spans both sides.
-
-PRs should be review-ready before `/sdlc-open-pr` or manual submission:
-
-- Link the issue and affected spec package.
-- Summarize steering alignment and any intentional steering changes.
-- List implementation scope and known out-of-scope work.
-- Include verification evidence from tests, `/sdlc-verify-code`, headless Blender
-  or Godot tests, or `verification-report.md`.
-- Note known gaps, follow-up issues, or reviewer context needed to evaluate the
-  branch.
-
-The managed nmg-sdlc contribution gate checks for issue, spec, steering,
-verification, and guide evidence. Fix missing evidence at the source instead of
-bypassing the gate: add the issue link, update the spec package, explain
-steering alignment, attach verification results, or refresh this guide with
-`/sdlc-upgrade-project`.
-
-### Current contract (v3 invocations)
-
-Interactive commands:
-
-- `/sdlc-draft-issue [need]`
-- `/sdlc-write-spec #N`
-- `/sdlc-onboard-project`
-- `/sdlc-upgrade-project`
-- `/sdlc-execute [#N …]`
-- `/sdlc-status`
-
-Automated file commands: `/sdlc-verify-code`, `/sdlc-open-pr`. `/sdlc-execute` drives Herdr `omp` workers through implementation, verification, exact-head merge, and issue closure. `/sdlc-upgrade-project` detects and proposes repairs; it never applies silently.
-
-One issue owns exactly one `specs/{N}-{slug}/` package with singular `**Issue**: #N`. GitHub official blocked-by is the sole sequencing authority. `Depends on:` / `Blocks:` body text is historical evidence only.
-
-PR readiness: link `Closes #N` or `**Issue**: #N`; name the matching `specs/{N}-{slug}/` artifacts; explain alignment with the manifest-registered product, technical, and structure snippets; record verification as a command plus outcome (for example `` `python -m pytest tests/unit` — passed ``) or a committed `verification-report.md`. Exact path evidence names a file; directory evidence ends in `/`.
-
-| Mode | Declaration and validation | Reduced checks | Still required | Invalidating conditions |
-|------|----------------------------|----------------|----------------|-------------------------|
-| Documentation-only | `SDLC-Exception: docs-only — <non-empty reason>` and every change is project documentation | Spec correlation, relevant-path mapping, and specific verification | Current issue linkage, steering artifacts and alignment, guide discoverability, and all other checks | Source, workflow, script, skill, template, shared reference, spec, ADR, or any other non-documentation path |
-| Repository rewrite | `SDLC-Exception: repository-rewrite — <non-empty reason>`; PR title starts `feat!:`; `package.json`, `VERSION`, `README.md`, `CONTRIBUTING.md`, all steering files, the managed contribution gate, `references/rewrite-contract.{json,md}`, and `references/rewrite-verification.md` change | Current PR issue/spec identity only | Genuinely owned current spec archive, explicit rewrite contract, durable verification, steering alignment, exact changed-path mapping, specific verification, and guide discoverability | Missing contract path, non-breaking title, unmatched relevant path, missing steering, or missing verification |
-| Spec-only write-spec | Title matches `^docs: approve spec for #(\d+)$`; that issue number appears in current PR text; every changed path is class `spec` under exactly one `specs/{N}-{slug}/` whose leading number is that issue | Steering alignment text and specific verification | Current issue linkage, spec correlation, steering artifacts, guide discoverability, and all other checks | Any non-spec path, title mismatch, multiple spec directories, or issue number mismatch |
-
-If the contribution gate fails, fix the named evidence category. Do not bypass the workflow.
+`VERSION` is the single source of truth for versioning. Do not bump `VERSION` manually
+in feature branches — `sdlc-deliver` runs `bump-version.mjs` using the issue labels
+and updates `VERSION`, `CHANGELOG.md`, and every mirror listed in `AGENTS.md`.
+`pyproject.toml` derives `project.version` dynamically from `VERSION` via hatchling.

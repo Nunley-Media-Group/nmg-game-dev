@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "builtins": true,
+  "fileBloatIgnorePaths": [
+    "**/uv.lock"
+  ],
+  "tier2RequiredPaths": [
+    "plugins/nmg-game-dev-blender-addon/**",
+    "plugins/nmg-game-dev-godot-addon/**",
+    "src/nmg_game_dev/godot/**",
+    "src/nmg_game_dev/pipeline/**",
+    "src/nmg_game_dev/ship/**",
+    "mcp-servers/**",
+    "hooks/**",
+    "scripts/blender/**",
+    "scripts/start-blender-mcp.sh",
+    "scripts/run-blender-tests.sh",
+    "scripts/run-godot-tests.sh",
+    "scripts/ship-smoke.sh"
+  ],
+  "hooks": {
+    "before:verify:tier1": [
+      {
+        "id": "ruff-check",
+        "type": "command",
+        "command": "uv run ruff check .",
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "ruff-format",
+        "type": "command",
+        "command": "uv run ruff format --check .",
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "mypy",
+        "type": "command",
+        "command": "uv run mypy src tests",
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "gate-mcp-schema",
+        "type": "command",
+        "command": "uv run python scripts/validate-mcp-tools.py",
+        "paths": [
+          "mcp-servers/**",
+          "scripts/validate-mcp-tools.py"
+        ],
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "gate-shellcheck",
+        "type": "command",
+        "command": "find scripts -name '*.sh' -exec shellcheck -S style {} +",
+        "paths": [
+          "scripts/**/*.sh"
+        ],
+        "requires": [
+          "shellcheck"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "plugin-validate",
+        "type": "command",
+        "command": "claude plugin validate .",
+        "paths": [
+          ".claude-plugin/**",
+          ".codex-plugin/**",
+          "plugin.json",
+          ".mcp.json",
+          "mcp_config.json",
+          "hooks.json",
+          "hooks/**",
+          "rules/**",
+          "skills/**",
+          "templates/consumer/**"
+        ],
+        "requires": [
+          "claude"
+        ],
+        "onFail": "block"
+      }
+    ],
+    "verify:tier2": [
+      {
+        "id": "gate-blender-headless",
+        "type": "command",
+        "command": "scripts/run-blender-tests.sh",
+        "paths": [
+          "plugins/nmg-game-dev-blender-addon/**",
+          "tests/blender/**",
+          "scripts/blender/**",
+          "scripts/run-blender-tests.sh"
+        ],
+        "timeoutSec": 600,
+        "onFail": "block"
+      },
+      {
+        "id": "gate-godot-headless",
+        "type": "command",
+        "command": "scripts/run-godot-tests.sh",
+        "paths": [
+          "plugins/nmg-game-dev-godot-addon/**",
+          "src/nmg_game_dev/godot/**",
+          "tests/godot/**",
+          "scripts/run-godot-tests.sh"
+        ],
+        "timeoutSec": 600,
+        "onFail": "block"
+      },
+      {
+        "id": "gate-ship-smoke",
+        "type": "command",
+        "command": "scripts/ship-smoke.sh",
+        "paths": [
+          "skills/ship/**",
+          "src/nmg_game_dev/ship/**",
+          "scripts/sign-macos.sh",
+          "scripts/notarize-macos.sh",
+          "scripts/ship-smoke.sh",
+          "src/nmg_game_dev/godot/presets.py",
+          "tests/godot/**"
+        ],
+        "requires": [
+          "uv"
+        ],
+        "timeoutSec": 180,
+        "onFail": "block"
+      }
+    ],
+    "before:review": [],
+    "after:version": [],
+    "pre-push": [
+      {
+        "id": "ruff-check",
+        "type": "command",
+        "command": "uv run ruff check .",
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "ruff-format",
+        "type": "command",
+        "command": "uv run ruff format --check .",
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "mypy",
+        "type": "command",
+        "command": "uv run mypy src tests",
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "gate-mcp-schema",
+        "type": "command",
+        "command": "uv run python scripts/validate-mcp-tools.py",
+        "paths": [
+          "mcp-servers/**",
+          "scripts/validate-mcp-tools.py"
+        ],
+        "requires": [
+          "uv"
+        ],
+        "onFail": "block"
+      },
+      {
+        "id": "gate-shellcheck",
+        "type": "command",
+        "command": "find scripts -name '*.sh' -exec shellcheck -S style {} +",
+        "paths": [
+          "scripts/**/*.sh"
+        ],
+        "requires": [
+          "shellcheck"
+        ],
+        "onFail": "block"
+      }
+    ]
+  }
+}

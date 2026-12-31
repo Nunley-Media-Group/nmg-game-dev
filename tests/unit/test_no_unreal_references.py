@@ -2,7 +2,7 @@
 
 Every tracked path and text body is checked against case-insensitive ``unreal``, ``vibeue``,
 ``ue-plugin``, ``.uproject`` and ``.uasset``, plus the case-sensitive whole word ``UE``.
-``specs/`` and ``CHANGELOG.md`` keep history. ``EXEMPT`` lists the conversion command's files,
+``CHANGELOG.md`` keeps history. ``EXEMPT`` lists the conversion command's files,
 which must name what they convert from, and the source-hygiene scenarios (#286), which must name
 the retired strings they search for.
 """
@@ -18,7 +18,7 @@ from tests._scaffold_contract import REPO_ROOT
 INSENSITIVE: Final = re.compile(r"unreal|vibeue|ue-plugin|\.uproject|\.uasset", re.IGNORECASE)
 SENSITIVE: Final = re.compile(r"\bUE\b")
 
-HISTORY: Final = ("specs/", "CHANGELOG.md")
+HISTORY: Final = ("CHANGELOG.md",)
 EXEMPT: Final = (
     "src/nmg_game_dev/convert/",
     "skills/convert-to-godot/",
@@ -57,11 +57,11 @@ def test_no_tracked_file_references_the_retired_engine() -> None:
     for path in _tracked_files():
         if _skipped(path):
             continue
-        if references_engine(path):
-            offenders.append(f"{path}: path")
-            continue
         file = REPO_ROOT / path
         if not file.is_file():
+            continue
+        if references_engine(path):
+            offenders.append(f"{path}: path")
             continue
         data = file.read_bytes()
         if b"\0" in data[:8192]:

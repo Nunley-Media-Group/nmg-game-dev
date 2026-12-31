@@ -174,7 +174,7 @@ def test_plugin_manifest_valid() -> None:
     pass
 
 
-@scenario(FEATURE, "Directory layout matches steering/snippets/project-structure.md (AC2)")
+@scenario(FEATURE, "Directory layout matches project structure (AC2)")
 def test_directory_layout() -> None:
     pass
 
@@ -234,7 +234,7 @@ def test_mcp_config_pinned() -> None:
     pass
 
 
-@scenario(FEATURE, "AGENTS.md points at steering + SDLC entry (AC9)")
+@scenario(FEATURE, "AGENTS.md stays within v6 budget and names contracts + SDLC entry (AC9)")
 def test_claude_md_pointers() -> None:
     pass
 
@@ -324,9 +324,9 @@ def no_repo_marketplace(repo_root: pathlib.Path) -> None:
     assert not (repo_root / ".claude-plugin" / "marketplace.json").exists()
 
 
-@given("the layout declared in `steering/snippets/project-structure.md` § Project Layout")
-def layout_declared(repo_root: pathlib.Path) -> None:
-    assert (repo_root / "steering" / "snippets" / "project-structure.md").is_file()
+@given("the required repository directories")
+def layout_declared() -> None:
+    assert REQUIRED_DIRS
 
 
 @when("`ls` probes every top-level directory listed there")
@@ -773,15 +773,13 @@ def contributor_opens_repo() -> None:
     pass
 
 
-@then(
-    "`AGENTS.md` references `steering/snippets/project-product.md`,"
-    " `steering/snippets/project-tech.md`, and `steering/snippets/project-structure.md`"
-)
+@then("`AGENTS.md` references the contracts, `REVIEW.md`, and `.agents/sdlc-hooks.json`")
 def claude_md_references_steering(claude_md_text: str) -> None:
     for ref in (
-        "steering/snippets/project-product.md",
-        "steering/snippets/project-tech.md",
-        "steering/snippets/project-structure.md",
+        "docs/asset-contract.md",
+        "docs/design-contract.md",
+        "REVIEW.md",
+        ".agents/sdlc-hooks.json",
     ):
         assert ref in claude_md_text, f"AGENTS.md missing reference to {ref}"
 
@@ -791,12 +789,10 @@ def claude_md_draft_issue(claude_md_text: str) -> None:
     assert "/sdlc-draft-issue" in claude_md_text
 
 
-@then("it does not duplicate content from any steering document")
+@then("it stays within the 150-line AGENTS.md budget")
 def claude_md_pointer_only(claude_md_text: str) -> None:
     lines = claude_md_text.splitlines()
-    assert len(lines) < 60, (
-        f"CLAUDE.md has {len(lines)} lines — may be duplicating steering content"
-    )
+    assert len(lines) <= 150, f"AGENTS.md has {len(lines)} lines — exceeds v6 150-line budget"
 
 
 @given(

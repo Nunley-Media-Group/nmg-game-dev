@@ -42,7 +42,6 @@ REQUIRED_DIRS = (
     "docs/skills",
     "docs/mcp",
     "docs/contributing",
-    "specs",
     "steering",
     "templates/consumer",
     "templates/consumer/.claude",

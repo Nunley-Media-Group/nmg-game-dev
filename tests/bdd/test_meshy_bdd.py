@@ -653,10 +653,10 @@ def _pose_description(ctx: dict[str, Any]) -> None:
     assert "characters and creatures with limbs" in description
 
 
-@then("product steering lists Meshy as an optional opt-in paid source")
+@then("Meshy documentation lists Meshy as an optional opt-in paid source")
 def _steering(ctx: dict[str, Any]) -> None:
-    text = (REPO_ROOT / "steering" / "snippets" / "project-product.md").read_text(encoding="utf-8")
-    assert "Optional Meshy source" in text and "opt-in and paid" in text
+    text = (REPO_ROOT / "docs" / "mcp" / "meshy.md").read_text(encoding="utf-8")
+    assert "optional, opt-in, paid" in text.lower()
 
 
 @then('the consumer .gitignore contains exactly one ".env" line')

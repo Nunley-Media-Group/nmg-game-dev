@@ -26,8 +26,8 @@ Feature: Scaffold plugin + repo + session-start hooks
 
   # --- Directory layout ---
 
-  Scenario: Directory layout matches steering/snippets/project-structure.md (AC2)
-    Given the layout declared in `steering/snippets/project-structure.md` § Project Layout
+  Scenario: Directory layout matches project structure (AC2)
+    Given the required repository directories
     When `ls` probes every top-level directory listed there
     Then every declared directory exists
     And empty directories carry a `.gitkeep`
@@ -128,12 +128,12 @@ Feature: Scaffold plugin + repo + session-start hooks
 
   # --- Entry-point pointer ---
 
-  Scenario: AGENTS.md points at steering + SDLC entry (AC9)
+  Scenario: AGENTS.md stays within v6 budget and names contracts + SDLC entry (AC9)
     Given `AGENTS.md` at the repo root
     When a new contributor opens the repo
-    Then `AGENTS.md` references `steering/snippets/project-product.md`, `steering/snippets/project-tech.md`, and `steering/snippets/project-structure.md`
+    Then `AGENTS.md` references the contracts, `REVIEW.md`, and `.agents/sdlc-hooks.json`
     And it mentions `/sdlc-draft-issue` as the SDLC entry point
-    And it does not duplicate content from any steering document
+    And it stays within the 150-line AGENTS.md budget
 
   # --- No-leak guard ---
 

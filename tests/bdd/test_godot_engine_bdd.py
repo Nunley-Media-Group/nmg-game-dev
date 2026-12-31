@@ -980,14 +980,12 @@ def _tracked_files(state: dict[str, Any]) -> None:
 
 @when("the retired-engine guard runs")
 def _guard_runs(state: dict[str, Any]) -> None:
-    state["manifest"] = json.loads(
-        (REPO_ROOT / "steering" / "manifest.json").read_text(encoding="utf-8")
+    state["hooks_cfg"] = json.loads(
+        (REPO_ROOT / ".agents" / "sdlc-hooks.json").read_text(encoding="utf-8")
     )
 
 
-@then(
-    "no file outside specs/, CHANGELOG.md, and the exempt conversion files references the retired engine"
-)
+@then("no file outside CHANGELOG.md and the exempt conversion files references the retired engine")
 def _no_engine_references(state: dict[str, Any]) -> None:
     engine_guard.test_exemptions_are_exactly_the_listed_files_and_exist()
     engine_guard.test_no_tracked_file_references_the_retired_engine()
@@ -997,9 +995,9 @@ def _no_engine_references(state: dict[str, Any]) -> None:
         assert not [line for line in lines if engine_guard.references_engine(line)], path.name
 
 
-@then("steering/manifest.json registers gate-godot-headless and not gate-ue-compile")
+@then(".agents/sdlc-hooks.json registers gate-godot-headless and not gate-ue-compile")
 def _manifest_gates(state: dict[str, Any]) -> None:
-    manifest = state["manifest"]
-    validations = {item["id"] for item in manifest["validations"]}
-    assert "gate-godot-headless" in validations
-    assert "gate-ue-compile" not in validations
+    hooks_cfg = state["hooks_cfg"]
+    hook_ids = {item["id"] for entries in hooks_cfg["hooks"].values() for item in entries}
+    assert "gate-godot-headless" in hook_ids
+    assert "gate-ue-compile" not in hook_ids
