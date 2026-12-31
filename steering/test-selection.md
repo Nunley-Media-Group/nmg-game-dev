@@ -16,7 +16,7 @@ integration/E2E cases.
 | `plugins/nmg-game-dev-godot-addon/**`, `src/nmg_game_dev/godot/**`, `tests/godot/**`, `scripts/run-godot-tests.sh` | `scripts/run-godot-tests.sh` |
 | `skills/ship/**`, `src/nmg_game_dev/ship/**`, `scripts/sign-macos.sh`, `scripts/notarize-macos.sh`, `scripts/ship-smoke.sh`, `src/nmg_game_dev/godot/presets.py`, `tests/godot/**` | `scripts/ship-smoke.sh` |
 | `mcp-servers/**`, `scripts/validate-mcp-tools.py` | `uv run python scripts/validate-mcp-tools.py` |
-| `.claude-plugin/**`, `.codex-plugin/**`, `plugin.json`, `.mcp.json`, `mcp_config.json`, `hooks.json`, `hooks/**`, `rules/**`, `skills/**`, `templates/consumer/**` | `claude plugin validate .` and `node /home/rnunley/src/nmg-plugins/plugins/nmg-sdlc/scripts/validate-plugin.mjs --root .` |
+| `.claude-plugin/**`, `.codex-plugin/**`, `plugin.json`, `.mcp.json`, `mcp_config.json`, `hooks.json`, `hooks/**`, `rules/**`, `skills/**`, `templates/consumer/**` | `claude plugin validate .` and `node <plugin-root>/scripts/validate-plugin.mjs --root .` |
 
 ## When Full Suite (`Tier 3`) Is Justified
 

@@ -5,7 +5,7 @@ Blender-first, Godot-shipped content pipeline for NMG games. Cross-harness plugi
 ## Delivery & Verification
 
 - **Freeflow delivery**: Use `sdlc-deliver` (`Plan → Build → Tier 1 + Hooks → Fresh Review (HEAD stamp) → Tier 2 → Bump & Merge`). Start new work with `/sdlc-draft-issue` — GitHub issues with Given/When/Then ACs and official `blocked-by` edges are the spec; never commit `specs/`.
-- **Tier 1 (always)**: `uv run pytest tests/unit tests/bdd -q`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src tests`, plus `claude plugin validate .` and `node /home/rnunley/src/nmg-plugins/plugins/nmg-sdlc/scripts/validate-plugin.mjs --root .` when plugin manifests, skills, or hooks change.
+- **Tier 1 (always)**: `uv run pytest tests/unit tests/bdd -q`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src tests`, plus `claude plugin validate .` and `node <plugin-root>/scripts/validate-plugin.mjs --root .` when plugin manifests, skills, or hooks change.
 - **Tier 2 (runtime/boundary changes, see `steering/test-selection.md`)**: `scripts/run-blender-tests.sh`, `scripts/run-godot-tests.sh`, `scripts/ship-smoke.sh`, `uv run python scripts/validate-mcp-tools.py`.
 - **Tier 3 (pre-release / explicit only)**: `uv run pytest tests/e2e --runslow`.
 - **Repo hooks & pre-push**: Deterministic lifecycle hooks live in `.agents/sdlc-hooks.json` and run via `<plugin-root>/scripts/run-hooks.mjs` (`verify:tier1`, `before:review`, `verify:tier2`, `after:version`, `before:pr`, `pre-push`), enforced locally by `.githooks/pre-push` (`git config core.hooksPath .githooks`) and plugin `PreToolUse` guards.
