@@ -720,7 +720,9 @@ def test_expected_probe_matches_the_crate() -> None:
                 "tris": 12,
                 "material_slots": 1,
                 "bounds": {"min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
-                "materials": [{"surface": 0, "name": "M_Crate", "textures": {}}],
+                "materials": [
+                    {"surface": 0, "name": "M_Crate", "ao_enabled": False, "textures": {}}
+                ],
             }
         ],
         "collision": [],
