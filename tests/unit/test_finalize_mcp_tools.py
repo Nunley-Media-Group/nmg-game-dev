@@ -734,3 +734,44 @@ def test_collision_override_flows_through_mcp_tools_and_schema(tmp_path: Path) -
     for name in ("finalize_asset", "run_finalize_step"):
         col = tools[name]["inputSchema"]["properties"]["collision"]
         assert col["enum"] == ["none", "convex", "trimesh", None]
+
+
+def test_skip_rebake_and_export_only_mcp_tools_and_schema(tmp_path: Path) -> None:
+    resp = finalize_asset(
+        **_single_args(tmp_path),
+        skip_rebake=True,
+        service=_deferred(tmp_path / "cache-skip"),
+    )
+    assert "error" not in resp
+    (job_dir,) = _job_dirs(tmp_path / "cache-skip")
+    assert json.loads((job_dir / "request.json").read_text(encoding="utf-8"))["skip_rebake"] is True
+
+    exp_resp = run_finalize_step(
+        step="import_godot",
+        **_single_args(tmp_path),
+        export_only=True,
+        service=_deferred(tmp_path / "cache-exp"),
+    )
+    assert "error" not in exp_resp
+    (exp_job_dir,) = _job_dirs(tmp_path / "cache-exp")
+    assert (
+        json.loads((exp_job_dir / "request.json").read_text(encoding="utf-8"))["export_only"]
+        is True
+    )
+
+    both = finalize_asset(
+        **_single_args(tmp_path),
+        skip_rebake=True,
+        export_only=True,
+        service=_deferred(tmp_path / "cache-both"),
+    )
+    assert both["error"]["code"] == "finalize.invalid_request"
+    assert "mutually exclusive" in both["error"]["message"]
+
+    tools = {
+        tool["name"]: tool for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8"))["tools"]
+    }
+    for name in ("finalize_asset", "run_finalize_step"):
+        props = tools[name]["inputSchema"]["properties"]
+        assert props["skip_rebake"]["type"] == "boolean"
+        assert props["export_only"]["type"] == "boolean"

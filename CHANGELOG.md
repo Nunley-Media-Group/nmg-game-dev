@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.73.0] - 2027-01-01
+
+### Features
+
+- Tightened authoring, finalize, and texture guidance, added a required pre-edit skill check across harnesses, and added fast paths to skip rebaking or run export-only updates. (#392)
+
 ## [0.72.1] - 2027-01-01
 
 ### Bug Fixes

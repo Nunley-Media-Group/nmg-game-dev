@@ -703,3 +703,42 @@ def test_toggling_request_collision_back_to_none_recomputes_import_and_restores_
     third_by_step = {step.step: step.cache_hit for step in third.steps}
     assert third_by_step["export"] is True
     assert third_by_step["import_godot"] is True
+
+
+def test_export_only_session_run_skips_bake_variants_and_load_back(
+    session_request: FinalizeRequest,
+    tmp_path: Path,
+    jobs: _Counter,
+) -> None:
+    """#392 AC4: export_only skips bake, variants, and session load_back."""
+    req = session_request.model_copy(update={"export_only": True})
+    blender = FakeBlenderSession()
+    result = _run(req, tmp_path, jobs, FakeStepRunner(req), blender=blender)
+    names = [step.step for step in result.steps]
+    assert "bake" not in names
+    assert "variants" not in names
+    assert "validate" in names and "export" in names and "import_godot" in names
+    assert result.loaded_back is False
+    assert blender.load_backs == []
+
+
+def test_fast_path_run_does_not_overwrite_full_run_alias(
+    blend_request: FinalizeRequest,
+    tmp_path: Path,
+    jobs: _Counter,
+) -> None:
+    """#392: skip_rebake / export_only runs must not overwrite a full-run alias cache record."""
+    _run(blend_request, tmp_path, jobs, FakeStepRunner(blend_request))
+    cache = cache_module.ArtifactCache(tmp_path / "cache")
+    alias_job = jobs.next()
+    alias_before = cache.alias("asset-hash-0", job_dir=alias_job)
+    assert alias_before is not None
+    assert "bake" in alias_before["steps"] and "variants" in alias_before["steps"]
+
+    skip_req = blend_request.model_copy(update={"skip_rebake": True})
+    _run(skip_req, tmp_path, jobs, FakeStepRunner(skip_req))
+    export_req = blend_request.model_copy(update={"export_only": True})
+    _run(export_req, tmp_path, jobs, FakeStepRunner(export_req))
+
+    alias_after = cache.alias("asset-hash-0", job_dir=alias_job)
+    assert alias_after == alias_before

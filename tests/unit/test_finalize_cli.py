@@ -755,3 +755,33 @@ def test_collision_flag_forwards_override_and_rejects_invalid_value(tmp_path: Pa
     for allowed in ("none", "convex", "trimesh"):
         assert allowed in payload["error"]["message"]
         assert allowed in payload["error"]["remediation"]
+
+
+def test_skip_rebake_and_export_only_cli_flags_and_mutual_exclusivity(tmp_path: Path) -> None:
+    parsed_skip = build_parser().parse_args(["all", "--collection", "Crate", "--skip-rebake"])
+    assert parsed_skip.skip_rebake is True and parsed_skip.export_only is False
+    parsed_exp = build_parser().parse_args(["all", "--collection", "Crate", "--export-only"])
+    assert parsed_exp.export_only is True and parsed_exp.skip_rebake is False
+
+    err = StringIO()
+    out = StringIO()
+    code = main(
+        [
+            "all",
+            "--collection",
+            "Crate",
+            "--category",
+            "Props",
+            "--class",
+            "standard_prop",
+            "--export-root",
+            str(tmp_path / "game" / "assets"),
+            "--skip-rebake",
+            "--export-only",
+            "--json",
+        ],
+        stdout=out,
+        stderr=err,
+    )
+    assert code == EXIT_FAILED
+    assert "mutually exclusive" in err.getvalue()

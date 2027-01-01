@@ -392,3 +392,51 @@ def test_settings_hash_keys_collision_policy_for_export_and_import_godot(tmp_pat
     # validate/bake/variants do not depend on collision policy
     for step in ("validate", "bake", "variants"):
         assert settings_hash(step, with_none, "budgets") == settings_hash(step, base, "budgets")
+
+
+def test_effective_steps_and_fast_path_settings_hash(tmp_path: Path) -> None:
+    from pydantic import ValidationError
+
+    from nmg_game_dev.pipeline.steps import STEP_ORDER, effective_steps, ordered_steps
+
+    assert effective_steps(STEP_ORDER) == ordered_steps(STEP_ORDER)
+    skip = effective_steps(STEP_ORDER, skip_rebake=True)
+    assert "bake" not in skip and "variants" in skip
+    export_only = effective_steps(STEP_ORDER, export_only=True)
+    assert "bake" not in export_only and "variants" not in export_only and "export" in export_only
+
+    base = _request(tmp_path)
+    with_skip = base.model_copy(update={"skip_rebake": True})
+    with_export = base.model_copy(update={"export_only": True})
+    assert settings_hash("variants", with_skip, "budgets") != settings_hash(
+        "variants", base, "budgets"
+    )
+    assert settings_hash("export", with_skip, "budgets") != settings_hash("export", base, "budgets")
+    assert settings_hash("export", with_export, "budgets") != settings_hash(
+        "export", base, "budgets"
+    )
+    assert settings_hash("validate", with_skip, "budgets") != settings_hash(
+        "validate", base, "budgets"
+    )
+    assert settings_hash("validate", with_export, "budgets") != settings_hash(
+        "validate", base, "budgets"
+    )
+
+    with pytest.raises(ValidationError, match="mutually exclusive"):
+        FinalizeRequest(
+            collection="Crate",
+            category="Props",
+            asset_class="standard_prop",
+            export_root=tmp_path / "export",
+            skip_rebake=True,
+            export_only=True,
+        )
+    with pytest.raises(ValidationError, match="rename_only"):
+        FinalizeRequest(
+            collection="Crate",
+            category="Props",
+            asset_class="standard_prop",
+            export_root=tmp_path / "export",
+            rename_only=True,
+            skip_rebake=True,
+        )

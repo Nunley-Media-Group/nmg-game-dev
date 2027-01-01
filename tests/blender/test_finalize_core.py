@@ -295,6 +295,79 @@ def test_export_persists_valid_collision_override_and_rejects_invalid(
             assert allowed in bad_env["error"]["remediation"]
 
 
+def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: Path) -> None:
+    """#392 AC3/AC4: skip_rebake rejects unbaked; export_only requires Mobile variant."""
+    # Unbaked material fails fast under skip_rebake.
+    build_asset("Crate", [procedural_material("Authored")])
+    unbaked_req = _request(tmp_path)
+    unbaked_req["skip_rebake"] = True
+    env = core.run_step("validate", unbaked_req, tmp_path / "unbaked-job")
+    assert env["ok"] is False
+    assert env["error"]["code"] == "validate.unbaked_material"
+
+    # Compliant baked asset: validate passes under skip_rebake, export_only fails without Mobile.
+    build_crate()
+    skip_req = _request(tmp_path)
+    skip_req["skip_rebake"] = True
+    skip_val = core.run_step("validate", skip_req, tmp_path / "skip-validate-job")
+    assert skip_val["ok"] is True, skip_val["error"]
+    assert (
+        json.loads(Path(skip_val["outputs"]["report"]).read_text(encoding="utf-8"))["passed"]
+        is True
+    )
+
+    # build_crate() creates Crate_Mobile; remove it and its datablocks so export_only hits the
+    # missing-Mobile guard and the subsequent variants run creates clean _Mobile names.
+    mobile_col = bpy.data.collections.get("Crate_Mobile")
+    if mobile_col is not None:
+        for obj in list(mobile_col.objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.collections.remove(mobile_col)
+    for mat in list(bpy.data.materials):
+        if mat.name.endswith("_Mobile"):
+            bpy.data.materials.remove(mat)
+    for img in list(bpy.data.images):
+        if img.name.endswith("_Mobile"):
+            bpy.data.images.remove(img)
+    bpy.context.view_layer.update()
+
+    export_only_req = _request(tmp_path)
+    export_only_req["export_only"] = True
+    missing_env = core.run_step("validate", export_only_req, tmp_path / "missing-mobile-job")
+    assert missing_env["ok"] is False
+    assert missing_env["error"]["code"] == "validate.mobile_variant_missing"
+
+    # Once variants exist, validate and export pass under export_only without variants.json.
+    build_req = _request(tmp_path)
+    build_job = _job_dir(tmp_path, build_req)
+    variants_env = core.run_step("variants", build_req, build_job)
+    assert variants_env["ok"] is True, variants_env["error"]
+
+    exp_val = core.run_step("validate", export_only_req, tmp_path / "export-only-validate-job")
+    assert exp_val["ok"] is True, exp_val["error"]
+    assert (
+        json.loads(Path(exp_val["outputs"]["report"]).read_text(encoding="utf-8"))["passed"] is True
+    )
+
+    export_job = tmp_path / "export-only-job"
+    exported = core.run_step("export", export_only_req, export_job)
+    assert exported["ok"] is True, exported["error"]
+    assert exported["outputs"]["exported"] is True
+    for variant in ("Desktop", "Mobile"):
+        assert Path(exported["outputs"]["glb"][variant]).is_file()
+
+    # Misnamed already-baked PBR image datablocks fail fast under skip_rebake.
+    bc_img = next(
+        img
+        for img in bpy.data.images
+        if img.name.startswith("T_Crate_Body_BC") and not img.name.endswith("_Mobile")
+    )
+    bc_img.name = "CrateSrc_BC"
+    misnamed_env = core.run_step("validate", skip_req, tmp_path / "misnamed-job")
+    assert misnamed_env["ok"] is False
+    assert misnamed_env["error"]["code"] == "validate.bake.misnamed_image_datablocks"
+
+
 def test_reimport_of_the_decimated_mobile_variant_passes(core: Any, tmp_path: Path) -> None:
     build_crate()
     request = _request(tmp_path)
