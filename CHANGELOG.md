@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.72.0] - 2027-01-01
+
+### Features
+
+- Improved mesh reduction to weld seams while preserving textures, support filling tiny pinholes, and reject overly torn outputs. (#390)
+
 ## [0.71.0] - 2027-01-01
 
 ### Features
