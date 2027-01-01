@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from nmg_game_dev.finalize import FinalizeService, reduce_asset
 from nmg_game_dev.finalize.__main__ import build_parser, main
 from nmg_game_dev.pipeline import FinalizeClients, jobs
@@ -180,6 +182,10 @@ def test_the_cli_passes_parts_and_distances_through_to_the_request(tmp_path: Pat
             "0.2",
             "--miss-threshold",
             "0.02",
+            "--max-boundary-ratio",
+            "0.03",
+            "--fill-holes-sides",
+            "8",
             "--parts",
             '{"Body": {"tris": 1500}}',
         ],
@@ -193,9 +199,59 @@ def test_the_cli_passes_parts_and_distances_through_to_the_request(tmp_path: Pat
     assert request["cage_extrusion"] == 0.05
     assert request["max_ray_distance"] == 0.2
     assert request["miss_threshold"] == 0.02
+    assert request["max_boundary_ratio"] == 0.03
+    assert request["fill_holes_sides"] == 8
     assert request["parts"] == {
         "Body": {"share": None, "tris": 1500, "cage_extrusion": None, "max_ray_distance": None}
     }
+
+
+@pytest.mark.parametrize(
+    "bad_value",
+    [-0.1, 1.5, True, False, float("nan"), float("inf")],
+)
+def test_the_tool_refuses_invalid_max_boundary_ratio(tmp_path: Path, bad_value: Any) -> None:
+    response = reduce_asset(
+        collection="Crate",
+        asset_class="standard_prop",
+        max_boundary_ratio=bad_value,
+        service=_deferred(tmp_path),
+    )
+
+    assert response["error"]["code"] == "reduce.invalid_override"
+    assert not (tmp_path / "cache" / "jobs").exists()
+
+
+@pytest.mark.parametrize("bad_value", [-1, True, False])
+def test_the_tool_refuses_invalid_fill_holes_sides(tmp_path: Path, bad_value: Any) -> None:
+    response = reduce_asset(
+        collection="Crate",
+        asset_class="standard_prop",
+        fill_holes_sides=bad_value,
+        service=_deferred(tmp_path),
+    )
+
+    assert response["error"]["code"] == "reduce.invalid_override"
+    assert not (tmp_path / "cache" / "jobs").exists()
+
+
+def test_the_cli_refuses_out_of_range_max_boundary_ratio(tmp_path: Path) -> None:
+    code, status, err = _run_cli(
+        [
+            "reduce",
+            "--collection",
+            "Crate",
+            "--class",
+            "standard_prop",
+            "--max-boundary-ratio",
+            "1.5",
+        ],
+        _deferred(tmp_path),
+    )
+
+    assert code == 1
+    assert status == {}
+    assert "ERROR [reduce.invalid_override]" in err
 
 
 def test_the_cli_knows_the_reduce_command() -> None:
