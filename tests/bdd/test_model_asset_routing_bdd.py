@@ -19,6 +19,9 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from nmg_game_dev.onboard.instructions import BEGIN, END, block_text, upsert_block
+from nmg_game_dev.pipeline import FinalizeClients, FinalizeRequest, finalize
+from nmg_game_dev.pipeline.steps import STEP_ORDER, effective_steps
+from tests.finalize_fakes import FakeStepRunner, FinalizeGodot
 from tests.ship_fakes import parse_frontmatter
 
 FEATURE = "model_asset_routing.feature"
@@ -156,33 +159,36 @@ def _exits_zero(state: dict[str, Any]) -> None:
 
 
 @then(
-    "its additionalContext tells Claude to use /model-asset and exempts inspection and /finalize-asset"
+    'it denies with permissionDecisionReason naming "model-asset" and exempting inspection and finalize'
 )
-def _context_routes_and_exempts(state: dict[str, Any]) -> None:
+def _denies_naming_model_asset(state: dict[str, Any]) -> None:
     payload = json.loads(state["results"][-1].stdout)
     specific = payload["hookSpecificOutput"]
     assert specific["hookEventName"] == "PreToolUse"
-    context = specific["additionalContext"]
-    assert "/model-asset" in context
-    assert "Scene inspection" in context and "/finalize-asset" in context
-    assert "exempt" in context
+    assert specific["permissionDecision"] == "deny"
+    reason = specific["permissionDecisionReason"]
+    assert "model-asset" in reason
+    assert "inspect_asset" in reason
+    assert "finalize" in reason
+    assert "exempt" in reason
 
 
-@then("it makes no permission or block decision")
-def _no_decision(state: dict[str, Any]) -> None:
-    payload = json.loads(state["results"][-1].stdout)
-    assert "permissionDecision" not in payload["hookSpecificOutput"]
-    assert "decision" not in payload
+# --- SCN004: loading model-asset allows subsequent calls only for that session ---
 
 
-# --- SCN004: later calls in the same session stay silent ---
-
-
-@given('the reminder hook has already reminded session "s-1"')
+@given('the reminder hook has recorded model-asset for session "s-1"')
 def _already_reminded(state: dict[str, Any]) -> None:
     state["state_dir"].mkdir(parents=True, exist_ok=True)
-    first = _run_hook(_execute_blender_code_event("s-1"), state["state_dir"])
-    assert first.returncode == 0 and first.stdout.strip(), "the first call must remind"
+    read_event = json.dumps(
+        {
+            "session_id": "s-1",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": "/repo/skills/model-asset/SKILL.md"},
+        }
+    )
+    loaded = _run_hook(read_event, state["state_dir"])
+    assert loaded.returncode == 0
 
 
 @when('it receives another execute_blender_code event for session "s-1"')
@@ -197,11 +203,13 @@ def _silent_repeat(state: dict[str, Any]) -> None:
     assert repeat.stdout == ""
 
 
-@then('an event for session "s-2" receives the reminder')
-def _other_session_reminded(state: dict[str, Any]) -> None:
+@then('an event for session "s-2" is denied naming "model-asset"')
+def _other_session_denied(state: dict[str, Any]) -> None:
     other = _run_hook(_execute_blender_code_event("s-2"), state["state_dir"])
     assert other.returncode == 0
-    assert "/model-asset" in json.loads(other.stdout)["hookSpecificOutput"]["additionalContext"]
+    specific = json.loads(other.stdout)["hookSpecificOutput"]
+    assert specific["permissionDecision"] == "deny"
+    assert "model-asset" in specific["permissionDecisionReason"]
 
 
 # --- SCN005: existing behavior is kept and the hook fails open ---
@@ -250,16 +258,214 @@ def test_onboarding_refreshes_the_block_with_the_routing() -> None:
     """SCN002 (AC2): a 0.21.0 block is replaced in place, reports refreshed, and routes to /model-asset."""
 
 
-@scenario(FEATURE, "The first execute_blender_code call in a session gets the reminder")
-def test_first_execute_blender_code_call_gets_the_reminder() -> None:
-    """SCN003 (AC3): the first call exits 0 with routing additionalContext and no decision."""
+@scenario(FEATURE, "Unmarked execute_blender_code calls are denied until model-asset is loaded")
+def test_unmarked_execute_blender_code_is_denied() -> None:
+    """SCN003 (#392 AC2): unmarked execute_blender_code exits 0 with deny naming model-asset."""
 
 
-@scenario(FEATURE, "Later calls in the same session stay silent")
-def test_later_calls_in_the_same_session_stay_silent() -> None:
-    """SCN004 (AC4): a repeat call for a session is silent; another session is reminded."""
+@scenario(FEATURE, "Loading model-asset allows subsequent calls only for that session")
+def test_loading_model_asset_allows_only_that_session() -> None:
+    """SCN004 (#392 AC2): loading marker allows s-1 while s-2 stays denied."""
 
 
 @scenario(FEATURE, "Existing behavior is kept and the hook fails open")
 def test_existing_behavior_is_kept_and_the_hook_fails_open() -> None:
     """SCN005 (AC5): the block still links both contracts; bad input or an unwritable state dir exits 0 silently."""
+
+
+@scenario(
+    FEATURE,
+    "Broadened rules and skill frontmatter cover headless Blender, gen scripts, and texture scope",
+)
+def test_392_ac1_broadened_triggers() -> None:
+    """#392 AC1/FR1/FR4: rules and skills cover headless, gen/*.py, partial re-exports, textures."""
+
+
+@scenario(
+    FEATURE,
+    "Antigravity PreToolUse gate blocks headless Blender and gen edits until skill marker exists",
+)
+def test_392_ac2_antigravity_gate() -> None:
+    """#392 AC2: Antigravity payloads receive decision=deny until SKILL.md is read."""
+
+
+@scenario(
+    FEATURE,
+    "skip_rebake skips bake while keeping variants, export, reimport, and import_godot",
+)
+def test_392_ac3_skip_rebake() -> None:
+    """#392 AC3: skip_rebake skips bake and runs the rest of the chain."""
+
+
+@scenario(
+    FEATURE,
+    "export_only skips bake and variants while keeping validate, export, reimport, and import_godot",
+)
+def test_392_ac4_export_only() -> None:
+    """#392 AC4: export_only skips bake and variants and runs the rest of the chain."""
+
+
+# --- #392 step bindings ---
+
+
+@given("rules/AGENTS.md and the model-asset, finalize-asset, and generate-texture SKILL.md files")
+def _load_rules_and_skills(state: dict[str, Any]) -> None:
+    state["rules"] = (REPO_ROOT / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+    state["model_skill"] = (REPO_ROOT / "skills" / "model-asset" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    state["finalize_skill"] = (REPO_ROOT / "skills" / "finalize-asset" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    state["texture_skill"] = (REPO_ROOT / "skills" / "generate-texture" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+
+
+@when("their text is checked for routing triggers")
+def _check_triggers_noop(state: dict[str, Any]) -> None:
+    pass
+
+
+@then("headless Blender edits, gen/*.py scripts, and visual-bug fixes route to model-asset")
+def _check_model_asset_triggers(state: dict[str, Any]) -> None:
+    for text in (state["rules"], state["model_skill"]):
+        assert "blender --background" in text
+        assert "gen/*.py" in text
+        assert "visual/geometry bug" in text
+
+
+@then("partial re-exports route to finalize-asset without ad-hoc GLB export scripts")
+def _check_finalize_triggers(state: dict[str, Any]) -> None:
+    for text in (state["rules"], state["finalize_skill"]):
+        assert "--skip-rebake" in text
+        assert "--export-only" in text
+        assert "ad-hoc" in text
+
+
+@then("generate-texture clarifies standalone tileable textures vs baked object-space UV atlas maps")
+def _check_texture_scope(state: dict[str, Any]) -> None:
+    for text in (state["rules"], state["texture_skill"]):
+        assert "object-space" in text
+        assert "UV atlas" in text
+        assert "tileable" in text
+
+
+@when(
+    'Antigravity sends a run_command for "blender --background" and a write_file for "gen/bike.py"'
+)
+def _antigravity_events(state: dict[str, Any]) -> None:
+    state["ag_shell"] = json.dumps(
+        {
+            "conversationId": "ag-1",
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "blender --background bike.blend --python fix.py"},
+            },
+        }
+    )
+    state["ag_edit"] = json.dumps(
+        {
+            "conversationId": "ag-1",
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": "/game/gen/bike.py", "Content": "import bpy\n"},
+            },
+        }
+    )
+    state["results"] = [
+        _run_hook(state["ag_shell"], state["state_dir"]),
+        _run_hook(state["ag_edit"], state["state_dir"]),
+    ]
+
+
+@then('both calls receive decision "deny" with reason naming "model-asset"')
+def _antigravity_denied(state: dict[str, Any]) -> None:
+    for result in state["results"]:
+        assert result.returncode == 0
+        payload = json.loads(result.stdout)
+        assert payload["decision"] == "deny"
+        assert "model-asset" in payload["reason"]
+
+
+@then('after reading "skills/model-asset/SKILL.md" both calls are allowed')
+def _antigravity_allowed_after_read(state: dict[str, Any]) -> None:
+    read_ev = json.dumps(
+        {
+            "conversationId": "ag-1",
+            "toolCall": {
+                "name": "read_file",
+                "args": {"Path": "/plugin/skills/model-asset/SKILL.md"},
+            },
+        }
+    )
+    assert json.loads(_run_hook(read_ev, state["state_dir"]).stdout) == {}
+    assert json.loads(_run_hook(state["ag_shell"], state["state_dir"]).stdout) == {}
+    assert json.loads(_run_hook(state["ag_edit"], state["state_dir"]).stdout) == {}
+
+
+@given("a finalized asset request with skip_rebake enabled")
+def _skip_rebake_req(state: dict[str, Any]) -> None:
+    tmp: Path = state["tmp"]
+    blend = tmp / "Crate.blend"
+    blend.write_bytes(b"authored")
+    state["request"] = FinalizeRequest(
+        collection="Crate",
+        category="Props",
+        asset_class="standard_prop",
+        export_root=tmp / "game" / "assets",
+        blend=blend,
+        skip_rebake=True,
+    )
+
+
+@given("a finalized asset request with export_only enabled")
+def _export_only_req(state: dict[str, Any]) -> None:
+    tmp: Path = state["tmp"]
+    blend = tmp / "Crate.blend"
+    blend.write_bytes(b"authored")
+    state["request"] = FinalizeRequest(
+        collection="Crate",
+        category="Props",
+        asset_class="standard_prop",
+        export_root=tmp / "game" / "assets",
+        blend=blend,
+        export_only=True,
+    )
+
+
+@when("finalize computes and runs the step chain")
+def _run_fast_path(state: dict[str, Any]) -> None:
+    request: FinalizeRequest = state["request"]
+    state["chain"] = effective_steps(
+        STEP_ORDER,
+        skip_rebake=request.skip_rebake,
+        export_only=request.export_only,
+    )
+    runner = FakeStepRunner(request)
+    state["finalize_result"] = finalize(
+        request,
+        cache_dir=state["tmp"] / "cache",
+        runner=runner,
+        job_dir=state["tmp"] / "job",
+        clients=FinalizeClients(godot=FinalizeGodot(state["tmp"] / "game")),
+    )
+    state["steps_run"] = [step.step for step in state["finalize_result"].steps]
+
+
+@then("bake is skipped and validate, variants, export, reimport, and import_godot run cleanly")
+def _verify_skip_rebake_chain(state: dict[str, Any]) -> None:
+    assert "bake" not in state["chain"]
+    assert "bake" not in state["steps_run"]
+    for step in ("validate", "variants", "export", "reimport", "import_godot"):
+        assert step in state["steps_run"]
+
+
+@then("bake and variants are skipped and validate, export, reimport, and import_godot run cleanly")
+def _verify_export_only_chain(state: dict[str, Any]) -> None:
+    assert "bake" not in state["chain"]
+    assert "variants" not in state["chain"]
+    assert "bake" not in state["steps_run"]
+    assert "variants" not in state["steps_run"]
+    for step in ("validate", "export", "reimport", "import_godot"):
+        assert step in state["steps_run"]

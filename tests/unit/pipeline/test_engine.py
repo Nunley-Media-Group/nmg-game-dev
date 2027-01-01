@@ -703,3 +703,20 @@ def test_toggling_request_collision_back_to_none_recomputes_import_and_restores_
     third_by_step = {step.step: step.cache_hit for step in third.steps}
     assert third_by_step["export"] is True
     assert third_by_step["import_godot"] is True
+
+
+def test_export_only_session_run_skips_bake_variants_and_load_back(
+    session_request: FinalizeRequest,
+    tmp_path: Path,
+    jobs: _Counter,
+) -> None:
+    """#392 AC4: export_only skips bake, variants, and session load_back."""
+    req = session_request.model_copy(update={"export_only": True})
+    blender = FakeBlenderSession()
+    result = _run(req, tmp_path, jobs, FakeStepRunner(req), blender=blender)
+    names = [step.step for step in result.steps]
+    assert "bake" not in names
+    assert "variants" not in names
+    assert "validate" in names and "export" in names and "import_godot" in names
+    assert result.loaded_back is False
+    assert blender.load_backs == []

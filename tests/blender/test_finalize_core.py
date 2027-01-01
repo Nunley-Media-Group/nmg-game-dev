@@ -295,6 +295,41 @@ def test_export_persists_valid_collision_override_and_rejects_invalid(
             assert allowed in bad_env["error"]["remediation"]
 
 
+def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: Path) -> None:
+    """#392 AC3/AC4: skip_rebake rejects unbaked; export_only requires Mobile variant."""
+    # Unbaked material fails fast under skip_rebake.
+    build_asset("Crate", [procedural_material("Authored")])
+    unbaked_req = _request(tmp_path)
+    unbaked_req["skip_rebake"] = True
+    env = core.run_step("validate", unbaked_req, tmp_path / "unbaked-job")
+    assert env["ok"] is False
+    assert env["error"]["code"] == "validate.unbaked_material"
+
+    # Compliant baked asset: export_only fails cleanly without Crate_Mobile.
+    import bpy
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    build_crate()
+    export_only_req = _request(tmp_path)
+    export_only_req["export_only"] = True
+    missing_env = core.run_step("validate", export_only_req, tmp_path / "missing-mobile-job")
+    assert missing_env["ok"] is False
+    assert missing_env["error"]["code"] == "validate.mobile_variant_missing"
+
+    # Once variants exist, export_only exports both variants without requiring variants.json.
+    build_req = _request(tmp_path)
+    build_job = _job_dir(tmp_path, build_req)
+    variants_env = core.run_step("variants", build_req, build_job)
+    assert variants_env["ok"] is True, variants_env["error"]
+
+    export_job = tmp_path / "export-only-job"
+    exported = core.run_step("export", export_only_req, export_job)
+    assert exported["ok"] is True, exported["error"]
+    assert exported["outputs"]["exported"] is True
+    for variant in ("Desktop", "Mobile"):
+        assert Path(exported["outputs"]["glb"][variant]).is_file()
+
+
 def test_reimport_of_the_decimated_mobile_variant_passes(core: Any, tmp_path: Path) -> None:
     build_crate()
     request = _request(tmp_path)

@@ -21,19 +21,18 @@ Feature: Route Blender asset authoring to /model-asset
     And the block exempts scene inspection and /finalize-asset
 
   @SCN003 @regression
-  Scenario: The first execute_blender_code call in a session gets the reminder
+  Scenario: Unmarked execute_blender_code calls are denied until model-asset is loaded
     Given an empty hook state directory
     When the reminder hook receives an execute_blender_code PreToolUse event for session "s-1"
     Then it exits 0
-    And its additionalContext tells Claude to use /model-asset and exempts inspection and /finalize-asset
-    And it makes no permission or block decision
+    And it denies with permissionDecisionReason naming "model-asset" and exempting inspection and finalize
 
   @SCN004 @regression
-  Scenario: Later calls in the same session stay silent
-    Given the reminder hook has already reminded session "s-1"
+  Scenario: Loading model-asset allows subsequent calls only for that session
+    Given the reminder hook has recorded model-asset for session "s-1"
     When it receives another execute_blender_code event for session "s-1"
     Then it exits 0 with no output
-    And an event for session "s-2" receives the reminder
+    And an event for session "s-2" is denied naming "model-asset"
 
   @SCN005 @regression
   Scenario: Existing behavior is kept and the hook fails open
@@ -41,3 +40,30 @@ Feature: Route Blender asset authoring to /model-asset
     When the block is generated and the hook receives invalid JSON, an event without a session id, or an unwritable state directory
     Then the block still links the asset contract and the design contract
     And the hook exits 0 with no output in each case
+
+  @AC1 @issue392
+  Scenario: Broadened rules and skill frontmatter cover headless Blender, gen scripts, and texture scope
+    Given rules/AGENTS.md and the model-asset, finalize-asset, and generate-texture SKILL.md files
+    When their text is checked for routing triggers
+    Then headless Blender edits, gen/*.py scripts, and visual-bug fixes route to model-asset
+    And partial re-exports route to finalize-asset without ad-hoc GLB export scripts
+    And generate-texture clarifies standalone tileable textures vs baked object-space UV atlas maps
+
+  @AC2 @issue392
+  Scenario: Antigravity PreToolUse gate blocks headless Blender and gen edits until skill marker exists
+    Given an empty hook state directory
+    When Antigravity sends a run_command for "blender --background" and a write_file for "gen/bike.py"
+    Then both calls receive decision "deny" with reason naming "model-asset"
+    And after reading "skills/model-asset/SKILL.md" both calls are allowed
+
+  @AC3 @issue392
+  Scenario: skip_rebake skips bake while keeping variants, export, reimport, and import_godot
+    Given a finalized asset request with skip_rebake enabled
+    When finalize computes and runs the step chain
+    Then bake is skipped and validate, variants, export, reimport, and import_godot run cleanly
+
+  @AC4 @issue392
+  Scenario: export_only skips bake and variants while keeping validate, export, reimport, and import_godot
+    Given a finalized asset request with export_only enabled
+    When finalize computes and runs the step chain
+    Then bake and variants are skipped and validate, export, reimport, and import_godot run cleanly

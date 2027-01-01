@@ -32,6 +32,7 @@ from ..variants_core.assets import (
     asset_meshes,
     desktop_export_objects,
     distinct_materials,
+    mobile_collection_name,
     require_export_root,
     validate_inputs,
 )
@@ -119,6 +120,13 @@ def _validate(
     def report_progress(fraction: float, message: str) -> None:
         # run_step emits the 0.0 and 1.0 lines, so the checks map strictly inside (0, 1) (#133).
         _progress("validate", 0.01 + 0.98 * fraction, message)
+
+    if (request.get("skip_rebake") or request.get("export_only")) and str(
+        request["asset_class"]
+    ) != TERRAIN_CLASS:
+        _check_baked_collection(collection)
+        if request.get("export_only"):
+            _require_mobile_collection(collection)
 
     # The authored asset is validated without the material rules, which the bake produces (#69).
     report = validate_asset(
@@ -208,7 +216,10 @@ def _export(
         return _export_terrain(collection, category, export_root, budgets_path, job)
     require_export_root(export_root)
     budget = resolve_budget(asset_class, budgets_path)
-    metrics = _upstream_metrics(inputs, job)
+    if request.get("export_only"):
+        metrics = _existing_variant_metrics(collection, budget)
+    else:
+        metrics = _upstream_metrics(inputs, job)
 
     variant_root = Path(export_root) / category / collection
     report = validate_asset(
@@ -474,6 +485,65 @@ def _terrain_sidecar_payload(
 def _material_variants_path(request: Mapping[str, Any]) -> str | None:
     value = request.get("material_variants_path")
     return str(value) if value else None
+
+
+def _triangle_count(objects: list[bpy.types.Object]) -> int:
+    total = 0
+    for obj in objects:
+        if obj.type != "MESH" or obj.data is None:
+            continue
+        for poly in obj.data.polygons:
+            if len(poly.vertices) >= 3:
+                total += len(poly.vertices) - 2
+    return total
+
+
+def _check_baked_collection(collection: str) -> None:
+    """Gate --skip-rebake / --export-only by reusing variants_core.textures.check_baked_material."""
+    col = bpy.data.collections.get(collection)
+    if col is None:
+        return
+    for material in distinct_materials(asset_meshes(col)):
+        check_baked_material(material)
+
+
+def _require_mobile_collection(collection: str) -> bpy.types.Collection:
+    mobile_name = mobile_collection_name(collection)
+    mobile_col = bpy.data.collections.get(mobile_name)
+    if mobile_col is None or mobile_col.objects.get(f"SM_{collection}_Mobile") is None:
+        raise VariantError(
+            "variants.mobile_variant_missing",
+            f"Collection '{mobile_name}' with root mesh 'SM_{collection}_Mobile' is missing; "
+            "--export-only requires existing Desktop and Mobile variants.",
+            "Run full finalize (without --export-only, or with --skip-rebake) to build "
+            "Desktop and Mobile variants first.",
+        )
+    return mobile_col
+
+
+def _existing_variant_metrics(collection: str, budget: Mapping[str, int]) -> dict[str, Any]:
+    desktop_objs = asset_meshes(bpy.data.collections[collection])
+    desktop_mats = distinct_materials(desktop_objs)
+    mobile_col = _require_mobile_collection(collection)
+    mobile_objs = asset_meshes(mobile_col)
+    mobile_mats = distinct_materials(mobile_objs)
+    for material in (*desktop_mats, *mobile_mats):
+        check_baked_material(material)
+    desktop_px = max_texture_px(list(source_images(desktop_mats).values()))
+    mobile_px = max_texture_px(list(source_images(mobile_mats).values()))
+    return {
+        "budget": dict(budget),
+        "desktop": {
+            "tris": _triangle_count(desktop_objs),
+            "max_texture_px": desktop_px,
+            "materials": len(desktop_mats),
+        },
+        "mobile": {
+            "tris": _triangle_count(mobile_objs),
+            "max_texture_px": mobile_px,
+            "materials": len(mobile_mats),
+        },
+    }
 
 
 def _upstream_metrics(inputs: Mapping[str, Any] | None, job: Path) -> dict[str, Any]:
