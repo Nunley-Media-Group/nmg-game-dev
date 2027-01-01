@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.71.0] - 2027-01-01
+
+### Features
+
+- Added an advisory warning for overly reflective white metal textures and a repeatable multi-shot visual check for cutscenes and hero assets. (#393)
+
 ## [0.70.0] - 2026-12-31
 
 ### Features
