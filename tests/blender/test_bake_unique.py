@@ -341,3 +341,87 @@ def test_issue142_repeated_bake_leaves_no_suffixed_contract_image(
     suffixed = [name for name in names if re.fullmatch(r"T_Crate_Body_(BC|N|ORM)\.\d+", name)]
     assert suffixed == []
     assert "T_Crate_Body_BC_Src2" in names
+
+
+def test_issue393_mirror_white_metallic_emits_advisory_warning(
+    core: Any, tmp_path: Path, budgets: str
+) -> None:
+    """#393 AC1: mirror-white metallic (>15%) succeeds with pbr.mirror_metallic_washout warning."""
+    material = plain_material("M_Crate_Chrome", (0.96, 0.96, 0.96))
+    bsdf = next(node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Metallic"].default_value = 1.0
+    bsdf.inputs["Roughness"].default_value = 0.14
+    build_asset("Crate", [material])
+
+    result = core.bake_asset("Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4)
+
+    rules = [item["rule"] for item in result["warnings"]]
+    assert "pbr.mirror_metallic_washout" in rules
+    warning = next(
+        item for item in result["warnings"] if item["rule"] == "pbr.mirror_metallic_washout"
+    )
+    assert warning["coverage_pct"] > 15.0
+    assert "ReflectionProbe" in warning["remediation"]
+
+
+def test_issue393_matte_material_emits_no_washout_warning(
+    core: Any, tmp_path: Path, budgets: str
+) -> None:
+    """#393 AC2: normal matte material emits no pbr.mirror_metallic_washout warning."""
+    build_asset("Crate", [plain_material("M_Crate_Matte", (0.4, 0.4, 0.4))])
+
+    result = core.bake_asset("Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4)
+
+    assert [
+        item for item in result["warnings"] if item["rule"] == "pbr.mirror_metallic_washout"
+    ] == []
+
+
+def test_issue393_rename_only_warns_on_float_srgb_mirror_white_metallic(
+    core: Any, tmp_path: Path, budgets: str
+) -> None:
+    """#393 AC1: rename_only sRGB-encodes float BC buffers so linear 0.85 (~0.93 sRGB) warns."""
+    mat = bpy.data.materials.new("M_Crate_Body")
+    mat.use_nodes = True
+    tree = mat.node_tree
+    bsdf = next(node for node in tree.nodes if node.type == "BSDF_PRINCIPLED")
+    uv = tree.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "UVMap"
+
+    def _img(name: str, rgba: tuple[float, float, float, float], cs: str) -> Any:
+        img = bpy.data.images.new(name, 16, 16, alpha=True, float_buffer=True)
+        img.colorspace_settings.name = cs
+        buf = np.empty((16, 16, 4), dtype=np.float32)
+        buf[...] = rgba
+        img.pixels.foreach_set(buf.ravel())
+        return img
+
+    # Linear 0.85 encodes to ~0.931 in sRGB, above the 0.90 washout threshold.
+    bc_img = _img("SrcChrome_BC", (0.85, 0.85, 0.85, 1.0), "sRGB")
+    orm_img = _img("SrcChrome_ORM", (0.9, 0.12, 1.0, 1.0), "Non-Color")
+    n_img = _img("SrcChrome_N", (0.5, 0.5, 1.0, 1.0), "Non-Color")
+
+    bc_n = tree.nodes.new("ShaderNodeTexImage")
+    bc_n.image = bc_img
+    orm_n = tree.nodes.new("ShaderNodeTexImage")
+    orm_n.image = orm_img
+    n_n = tree.nodes.new("ShaderNodeTexImage")
+    n_n.image = n_img
+    sep = tree.nodes.new("ShaderNodeSeparateColor")
+    nmap = tree.nodes.new("ShaderNodeNormalMap")
+    nmap.uv_map = "UVMap"
+    for node in (bc_n, orm_n, n_n):
+        tree.links.new(uv.outputs["UV"], node.inputs["Vector"])
+    tree.links.new(bc_n.outputs["Color"], bsdf.inputs["Base Color"])
+    tree.links.new(orm_n.outputs["Color"], sep.inputs["Color"])
+    tree.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
+    tree.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
+    tree.links.new(n_n.outputs["Color"], nmap.inputs["Color"])
+    tree.links.new(nmap.outputs["Normal"], bsdf.inputs["Normal"])
+
+    build_asset("Crate", [mat])
+    result = core.bake_asset(
+        "Crate", "standard_prop", tmp_path / "out", budgets, "CPU", 4, rename_only=True
+    )
+    rules = [item["rule"] for item in result["warnings"]]
+    assert "pbr.mirror_metallic_washout" in rules

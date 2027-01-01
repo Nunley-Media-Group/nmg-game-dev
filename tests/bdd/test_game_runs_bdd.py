@@ -537,3 +537,73 @@ def _then_event_shot_invalid(state: dict[str, Any], capsys: pytest.CaptureFixtur
 @scenario(FEATURE, "Named event screenshots capture multiple moments and report missing shots")
 def test_scn009_named_event_screenshots() -> None:
     pass
+
+
+@given(
+    'a consumer Godot project with a verify_visuals manifest for "cam_garage_settled" and "hero_lowboy_asphalt"'
+)
+def _given_verify_visuals_manifest(state: dict[str, Any]) -> None:
+    state["project"] = _project(state["tmp"])
+    manifest = state["tmp"] / "shots.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "shots": [
+                    {
+                        "name": "cam_garage_settled",
+                        "path": str(state["tmp"] / "shots" / "cam_garage_settled.png"),
+                        "after": 15,
+                        "on": ["cam_garage_settled"],
+                        "options": ["--scene=cutscene_garage", "--verify-cam=cam_garage_settled"],
+                    },
+                    {
+                        "name": "hero_lowboy_asphalt",
+                        "path": str(state["tmp"] / "shots" / "hero_lowboy_asphalt.png"),
+                        "after": 5,
+                        "options": ["--at=MainStreet", "--hero=Lowboy"],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    state["manifest"] = manifest
+
+    def run(args: list[str], project: Path) -> CommandResult:
+        target = next(arg for arg in args if arg.startswith("--nmg-shot=")).removeprefix(
+            "--nmg-shot="
+        )
+        Path(target).write_bytes(PNG_1280x720)
+        return CommandResult(0)
+
+    state["runner"] = FakeGodotRunner({"--": run})
+
+
+@when('"python -m nmg_game_dev.godot verify-visuals" runs against the manifest')
+def _when_verify_visuals_runs(state: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    _run_cli(
+        state,
+        ["verify-visuals", str(state["manifest"]), "--project", str(state["project"])],
+        capsys,
+    )
+
+
+@then("every labeled PNG is saved via NmgLaunch with zero exit_warnings")
+def _then_verify_visuals_ok(state: dict[str, Any]) -> None:
+    assert state["code"] == 0
+    payload = json.loads(state["out"])
+    assert payload["ok"] is True
+    assert [row["name"] for row in payload["shots"]] == [
+        "cam_garage_settled",
+        "hero_lowboy_asphalt",
+    ]
+    assert payload["exit_warnings"] == []
+    assert "--nmg-shot-on=cam_garage_settled" in state["runner"].calls[0]
+
+
+@scenario(
+    FEATURE,
+    "verify_visuals captures settled cutscene and hero-asset shots with zero exit leaks",
+)
+def test_scn010_verify_visuals_manifest() -> None:
+    pass

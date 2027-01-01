@@ -8,16 +8,20 @@ from pathlib import Path
 
 import pytest
 
+from nmg_game_dev.godot.__main__ import main as godot_main
 from nmg_game_dev.godot.runner import CommandResult, SubprocessGodotRunner
 from nmg_game_dev.godot.shot import (
     NO_IMAGE_TAIL,
     SHOT_GRACE_S,
+    VisualShotSpec,
     extract_exit_warnings,
+    load_visual_manifest,
     png_size,
     shot_args,
     shot_output_path,
     take_shot,
     validate_shot_names,
+    verify_visuals,
 )
 from nmg_game_dev.pipeline.errors import PipelineError
 from tests.godot_fakes import FakeGodotRunner
@@ -301,3 +305,139 @@ def test_take_shot_invalid_on_fails_before_launch(tmp_path: Path, bad_on: list[s
         take_shot(tmp_path, tmp_path / "ride.png", 5, [], on=bad_on, runner=runner)
     assert caught.value.code == "shot.invalid_on"
     assert runner.calls == []
+
+
+def test_verify_visuals_runs_cutscene_and_hero_shots_via_injected_runner(tmp_path: Path) -> None:
+    call_index = 0
+
+    def run(args: list[str], project: Path) -> CommandResult:
+        nonlocal call_index
+        call_index += 1
+        target = next(arg for arg in args if arg.startswith("--nmg-shot=")).removeprefix(
+            "--nmg-shot="
+        )
+        Path(target).write_bytes(_png(640, 360))
+        stderr = f"WARNING: ObjectDB instances leaked at exit ({call_index})\n"
+        return CommandResult(0, stderr=stderr)
+
+    runner = FakeGodotRunner({"--": run})
+    specs = [
+        VisualShotSpec(
+            name="cam_garage_settled",
+            path=tmp_path / "garage.png",
+            after=15.0,
+            options=("--scene=cutscene_garage", "--verify-cam=cam_garage_settled"),
+            on=("cam_garage_settled",),
+        ),
+        VisualShotSpec(
+            name="hero_lowboy_asphalt",
+            path=tmp_path / "lowboy.png",
+            after=5.0,
+            options=("--at=MainStreet", "--hero=Lowboy"),
+        ),
+    ]
+    report = verify_visuals(tmp_path, specs, runner=runner)
+    assert report["ok"] is True
+    assert len(report["exit_warnings"]) == 2
+    assert "leaked at exit (1)" in report["exit_warnings"][0]
+    assert "leaked at exit (2)" in report["exit_warnings"][1]
+    assert [row["name"] for row in report["shots"]] == [
+        "cam_garage_settled",
+        "hero_lowboy_asphalt",
+    ]
+    assert "--nmg-shot-on=cam_garage_settled" in runner.calls[0]
+    assert not any(arg.startswith("--nmg-shot-on=") for arg in runner.calls[1])
+
+
+def test_verify_visuals_rejects_empty_duplicate_and_invalid_specs(tmp_path: Path) -> None:
+    with pytest.raises(PipelineError) as empty_err:
+        verify_visuals(tmp_path, [], runner=FakeGodotRunner())
+    assert empty_err.value.code == "shot.invalid_spec"
+
+    dup = [
+        VisualShotSpec(name="same", path=tmp_path / "a.png"),
+        VisualShotSpec(name="same", path=tmp_path / "b.png"),
+    ]
+    with pytest.raises(PipelineError) as dup_err:
+        verify_visuals(tmp_path, dup, runner=FakeGodotRunner())
+    assert dup_err.value.code == "shot.invalid_spec"
+
+    bad = [VisualShotSpec(name="bad name", path=tmp_path / "a.png")]
+    with pytest.raises(PipelineError) as bad_err:
+        verify_visuals(tmp_path, bad, runner=FakeGodotRunner())
+    assert bad_err.value.code == "shot.invalid_spec"
+
+
+def test_verify_visuals_manifest_and_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    project = tmp_path / "game" / "project.godot"
+    project.parent.mkdir(parents=True)
+    project.write_text("config_version=5\n", encoding="utf-8")
+    manifest = tmp_path / "shots.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "shots": [
+                    {
+                        "name": "cam_intro",
+                        "path": "out/cam_intro.png",
+                        "after": 10,
+                        "on": ["cam_intro"],
+                        "options": ["--verify-cam=cam_intro"],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    specs = load_visual_manifest(manifest)
+    assert specs[0].path == tmp_path / "out" / "cam_intro.png"
+
+    code = godot_main(
+        ["verify-visuals", str(manifest), "--project", str(project)],
+        runner=_writes_png(800, 600),
+    )
+    assert code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert payload["shots"][0]["width"] == 800
+    assert payload["exit_warnings"] == []
+
+    bad_manifest = tmp_path / "bad.json"
+    bad_manifest.write_text("not json", encoding="utf-8")
+    with pytest.raises(PipelineError) as err:
+        load_visual_manifest(bad_manifest)
+    assert err.value.code == "shot.invalid_spec"
+
+    empty_manifest = tmp_path / "empty.json"
+    empty_manifest.write_text("[]", encoding="utf-8")
+    with pytest.raises(PipelineError) as err2:
+        load_visual_manifest(empty_manifest)
+    assert err2.value.code == "shot.invalid_spec"
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "not-an-object",
+        {"name": "bad name", "path": "a.png"},
+        {"name": "valid", "path": ""},
+        {"name": "valid", "path": "a.png", "after": "soon"},
+        {"name": "valid", "path": "a.png", "after": True},
+        {"name": "valid", "path": "a.png", "after": -1},
+        {"name": "valid", "path": "a.png", "after": float("nan")},
+        {"name": "valid", "path": "a.png", "options": "--single-string"},
+        {"name": "valid", "path": "a.png", "on": "single-shot"},
+    ],
+)
+def test_load_visual_manifest_rejects_invalid_entries(tmp_path: Path, entry: object) -> None:
+    import json
+
+    manifest = tmp_path / "invalid.json"
+    manifest.write_text(json.dumps([entry]), encoding="utf-8")
+    with pytest.raises(PipelineError) as caught:
+        load_visual_manifest(manifest)
+    assert caught.value.code == "shot.invalid_spec"
