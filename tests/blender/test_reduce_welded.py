@@ -62,14 +62,17 @@ def _new_asset_with_mesh(
     return obj
 
 
-def _subdivided_cube_with_holes(name: str, *, cuts: int = 8, remove_faces: int = 1) -> Any:
+def _subdivided_cube_with_holes(
+    name: str, *, cuts: int = 8, remove_every: int = 0
+) -> bpy.types.Mesh:
     bm = bmesh.new()
     try:
         bmesh.ops.create_cube(bm, size=1.0)
         bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
         bmesh.ops.translate(bm, verts=bm.verts[:], vec=(0.0, 0.0, 0.5))
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=list(bm.faces[:remove_faces]), context="FACES_ONLY")
+        if remove_every > 0:
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=list(bm.faces)[::remove_every], context="FACES_ONLY")
         mesh = bpy.data.meshes.new(name)
         bm.to_mesh(mesh)
         return mesh
@@ -124,6 +127,8 @@ def test_ac1_quantized_weld_preserves_loop_uvs_and_stays_manifold(
     assert len(mesh.vertices) < verts_before
 
     # Every polygon's per-loop UV set survives the quantized weld unchanged.
+    # Re-read the RNA collection because bm.to_mesh() replaces the underlying attribute storage.
+    uv_data = mesh.uv_layers["UVMap"].data
     actual_uvs = [
         sorted(
             (round(uv_data[idx].uv.x, 6), round(uv_data[idx].uv.y, 6)) for idx in poly.loop_indices
@@ -135,8 +140,17 @@ def test_ac1_quantized_weld_preserves_loop_uvs_and_stays_manifold(
     # Welding closes the seams into a manifold surface with 0.0 boundary-edge ratio.
     assert geometry.boundary_edge_ratio(mesh) == 0.0
 
-    # Decimating via fit_copy keeps the mesh manifold.
-    obj = _new_asset_with_mesh("Welded", mesh)
+    # Decimating a fresh unwelded UV-split copy via fit_copy welds seams end-to-end before DECIMATE.
+    split_copy = mesh.copy()
+    bm_split = bmesh.new()
+    try:
+        bm_split.from_mesh(split_copy)
+        bmesh.ops.split_edges(bm_split, edges=bm_split.edges[:])
+        bm_split.to_mesh(split_copy)
+    finally:
+        bm_split.free()
+    assert len(split_copy.vertices) > len(mesh.vertices)
+    obj = _new_asset_with_mesh("Welded", split_copy)
     final_tris = decimate.fit_copy(obj, 64, "SM_Welded")
     assert final_tris <= 64
     assert geometry.boundary_edge_ratio(obj.data) == 0.0
@@ -148,8 +162,9 @@ def test_ac1_quantized_weld_preserves_loop_uvs_and_stays_manifold(
 
 
 def test_ac2_shredded_part_fails_and_rolls_back_scene(reduce_core: Any, tmp_path: Path) -> None:
-    # A subdivided cube with 20% of faces deleted has a large open boundary ratio (> 5%).
-    mesh = _subdivided_cube_with_holes("SM_Shredded", cuts=10, remove_faces=120)
+    # cuts=20 gives 5,292 tris (> small_prop budget 2,000); deleting every 3rd face leaves a
+    # shredded 3,528-tri Swiss-cheese mesh with a high open boundary-edge ratio (> 5%).
+    mesh = _subdivided_cube_with_holes("SM_Shredded", cuts=20, remove_every=3)
     _new_asset_with_mesh("Shredded", mesh)
     before = scene_snapshot()
 
@@ -173,8 +188,8 @@ def test_ac2_shredded_part_fails_and_rolls_back_scene(reduce_core: Any, tmp_path
 
 
 def test_ac2_open_sheet_opt_out_skips_boundary_gate(reduce_core: Any, tmp_path: Path) -> None:
-    # Single large opening marked nmg_open_sheet = True passes reduce without reduce.shredded_mesh.
-    mesh = _subdivided_cube_with_holes("SM_Sheet", cuts=10, remove_faces=120)
+    # Shredded mesh marked nmg_open_sheet = True passes reduce without reduce.shredded_mesh.
+    mesh = _subdivided_cube_with_holes("SM_Sheet", cuts=20, remove_every=3)
     _new_asset_with_mesh("Sheet", mesh, open_sheet=True)
 
     result = reduce_core.run_for_mcp(
@@ -193,7 +208,7 @@ def test_ac2_open_sheet_opt_out_skips_boundary_gate(reduce_core: Any, tmp_path: 
 
 
 def test_ac2_within_budget_reports_boundary_ratio(reduce_core: Any, tmp_path: Path) -> None:
-    mesh = _subdivided_cube_with_holes("SM_Small", cuts=1, remove_faces=0)
+    mesh = _subdivided_cube_with_holes("SM_Small", cuts=1, remove_every=0)
     _new_asset_with_mesh("Small", mesh)
 
     result = reduce_core.reduce_asset(
@@ -239,6 +254,20 @@ def test_ac3_fill_holes_sides_seals_micro_pinholes(decimate: Any, geometry: Any)
     decimate.fit_copy(obj, 2000, "SM_Pinholes", fill_holes_sides=8)
     assert geometry.boundary_edge_ratio(obj.data) == 0.0
 
+    # A hole loop larger than fill_holes_sides (28 boundary edges > 8) stays open.
+    big_bm = bmesh.new()
+    try:
+        bmesh.ops.create_cube(big_bm, size=1.0)
+        bmesh.ops.subdivide_edges(big_bm, edges=big_bm.edges[:], cuts=6, use_grid_fill=True)
+        top_faces = [f for f in big_bm.faces if f.normal.z > 0.9]
+        bmesh.ops.delete(big_bm, geom=top_faces, context="FACES_ONLY")
+        big_mesh = bpy.data.meshes.new("SM_BigHole")
+        big_bm.to_mesh(big_mesh)
+    finally:
+        big_bm.free()
+    assert decimate.fill_small_holes(big_mesh, max_sides=8) == 0
+    assert geometry.boundary_edge_ratio(big_mesh) > 0.0
+
 
 # ---------------------------------------------------------------------------
 # AC4: operator and reduce_job accept max_boundary_ratio and fill_holes_sides
@@ -249,7 +278,7 @@ def test_ac4_reduce_job_rejects_invalid_max_boundary_ratio(
     enabled_addon: str, tmp_path: Path
 ) -> None:
     job_module = importlib.import_module(f"{enabled_addon}.finalize_core.reduce_job")
-    mesh = _subdivided_cube_with_holes("SM_Job", cuts=1, remove_faces=0)
+    mesh = _subdivided_cube_with_holes("SM_Job", cuts=1, remove_every=0)
     _new_asset_with_mesh("Job", mesh)
     envelope = job_module.run_reduce(
         {
