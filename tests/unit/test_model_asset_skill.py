@@ -116,3 +116,57 @@ def test_changelog_cites_127_under_added() -> None:
     section = next(part for part in sections if "(#127)" in part)
     assert "### Added" in section
     assert "/model-asset" in section
+
+
+def test_zero_tolerance_clipping_and_visual_gates_are_documented() -> None:
+    """#395 AC1–AC4: skill, consumer doc, and rules enforce spatial/visual review gates."""
+    skill_text = SKILL.read_text(encoding="utf-8")
+    doc_text = DOC.read_text(encoding="utf-8")
+    rules_text = (REPO_ROOT / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+
+    for term in (
+        "zero-tolerance",
+        "search_web",
+        "read_file",
+        "measure_receiving_cavity",
+        "inspect_bone_local_slices",
+        "build_orthonormal_frame",
+        "X × Y == Z",
+        "measure_penetration",
+        "max_penetration_mm == 0",
+        "wrist_bend_deg < 22°",
+        "100°",
+        "145°",
+        "> 5 mm",
+        "gap <= 2 mm",
+        "render_clay_orthos",
+        "render_comparison_sheet",
+        "render_cross_section_slice",
+        "macro",
+        "end_on",
+        "adversarial visual critique",
+        "silhouette match",
+        "wrist",
+    ):
+        assert term in skill_text, f"SKILL.md missing {term!r}"
+
+    for term in (
+        "measure_receiving_cavity",
+        "inspect_bone_local_slices",
+        "build_orthonormal_frame",
+        "render_clay_orthos",
+        "render_comparison_sheet",
+        "render_cross_section_slice",
+        "adversarial visual critic",
+    ):
+        assert term in doc_text, f"docs/skills/model-asset.md missing {term!r}"
+
+    for term in (
+        "Zero-tolerance clipping",
+        "read_file",
+        "X × Y == Z",
+        "max_penetration_mm == 0",
+        "clay orthos",
+        "adversarial visual critic",
+    ):
+        assert term in rules_text, f"rules/AGENTS.md missing {term!r}"

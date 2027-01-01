@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.74.0] - 2027-01-01
+
+### Features
+
+- Tightened spatial, visual-reference, and review rules for asset authoring, and added an optional arm IK helper that distributes forearm twist smoothly to prevent pinching. (#395)
+
 ## [0.73.0] - 2027-01-01
 
 ### Features
