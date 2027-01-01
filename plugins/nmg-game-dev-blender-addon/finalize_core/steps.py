@@ -17,6 +17,8 @@ from typing import Any, Final
 import bpy
 
 from ..bake_core import BakeError, bake_asset
+from ..bake_core.inspect import check_misnamed_datablocks
+from ..bake_core.rewire import part_names
 from ..contract_core import ContractError, reimport_check, validate_asset
 from ..contract_core.terrain import TERRAIN_CLASS
 from ..terrain_core.export import export_terrain
@@ -124,9 +126,10 @@ def _validate(
     if (request.get("skip_rebake") or request.get("export_only")) and str(
         request["asset_class"]
     ) != TERRAIN_CLASS:
-        _check_baked_collection(collection)
+        _check_baked_collection(collection, asset=collection)
         if request.get("export_only"):
-            _require_mobile_collection(collection)
+            mobile_col = _require_mobile_collection(collection)
+            _check_baked_collection(mobile_col.name, asset=collection)
 
     # The authored asset is validated without the material rules, which the bake produces (#69).
     report = validate_asset(
@@ -498,13 +501,19 @@ def _triangle_count(objects: list[bpy.types.Object]) -> int:
     return total
 
 
-def _check_baked_collection(collection: str) -> None:
-    """Gate --skip-rebake / --export-only by reusing variants_core.textures.check_baked_material."""
+def _check_baked_collection(collection: str, *, asset: str | None = None) -> None:
+    """Gate --skip-rebake / --export-only via check_baked_material and check_misnamed_datablocks."""
     col = bpy.data.collections.get(collection)
     if col is None:
         return
-    for material in distinct_materials(asset_meshes(col)):
+    materials = distinct_materials(asset_meshes(col))
+    for material in materials:
         check_baked_material(material)
+    target_asset = asset if asset is not None else collection
+    if materials:
+        check_misnamed_datablocks(
+            materials, target_asset, part_names(materials, target_asset, merged=False)
+        )
 
 
 def _require_mobile_collection(collection: str) -> bpy.types.Collection:
@@ -529,6 +538,14 @@ def _existing_variant_metrics(collection: str, budget: Mapping[str, int]) -> dic
     mobile_mats = distinct_materials(mobile_objs)
     for material in (*desktop_mats, *mobile_mats):
         check_baked_material(material)
+    if desktop_mats:
+        check_misnamed_datablocks(
+            desktop_mats, collection, part_names(desktop_mats, collection, merged=False)
+        )
+    if mobile_mats:
+        check_misnamed_datablocks(
+            mobile_mats, collection, part_names(mobile_mats, collection, merged=False)
+        )
     desktop_px = max_texture_px(list(source_images(desktop_mats).values()))
     mobile_px = max_texture_px(list(source_images(mobile_mats).values()))
     return {

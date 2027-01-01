@@ -158,11 +158,6 @@ def execute(
         skip_rebake=request.skip_rebake,
         export_only=request.export_only,
     )
-    full_chain = effective_steps(
-        STEP_ORDER,
-        skip_rebake=request.skip_rebake,
-        export_only=request.export_only,
-    )
     budgets = budget_fingerprint(request.budgets_path, request.asset_class)
     collision_policy = _effective_collision_policy(request)
     whole_steps = [step for step in chain if not STEPS[step].per_clip]
@@ -314,7 +309,7 @@ def execute(
         animations=_animations_result(outputs_by_step),
     )
 
-    if tuple(chain) == full_chain:
+    if tuple(chain) == STEP_ORDER:
         record = {
             "steps": keys,
             "settings": current_settings,

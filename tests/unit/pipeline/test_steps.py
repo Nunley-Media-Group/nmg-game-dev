@@ -415,6 +415,12 @@ def test_effective_steps_and_fast_path_settings_hash(tmp_path: Path) -> None:
     assert settings_hash("export", with_export, "budgets") != settings_hash(
         "export", base, "budgets"
     )
+    assert settings_hash("validate", with_skip, "budgets") != settings_hash(
+        "validate", base, "budgets"
+    )
+    assert settings_hash("validate", with_export, "budgets") != settings_hash(
+        "validate", base, "budgets"
+    )
 
     with pytest.raises(ValidationError, match="mutually exclusive"):
         FinalizeRequest(

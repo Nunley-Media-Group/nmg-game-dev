@@ -28,7 +28,7 @@ STATE_ENV = "NMG_GAME_DEV_HOOK_STATE_DIR"
 GATED_SKILLS = ("model-asset", "finalize-asset", "generate-texture")
 
 _SKILL_MD_RE = re.compile(r"(?:^|/)skills/(model-asset|finalize-asset|generate-texture)/SKILL\.md$")
-_GEN_SCRIPT_RE = re.compile(r"(?:^|/)gen/[^/]*\.py$")
+_GEN_SCRIPT_RE = re.compile(r"(?:^|/)gen/(?:[^/]+/)*[^/]*\.py$")
 _ADHOC_EXPORT_FILE_RE = re.compile(
     r"(?:^|/)(?:fast_export|export_glb|export_one|export_assets?)[^/]*\.py$"
 )
@@ -37,8 +37,13 @@ _EXEMPT_REPO_PATHS_RE = re.compile(
 )
 _BLENDER_BG_RE = re.compile(r"\bblender(?:\.exe)?\b[^\n]*(?:\s--background\b|\s-b\b)")
 _BLENDER_BIN_BG_RE = re.compile(r"\bBLENDER_BIN\b[^\n]*(?:\s--background\b|\s-b\b)")
-_FINALIZE_CLI_RE = re.compile(r"\b(?:python3?|uv\s+run\s+python3?)\s+-m\s+nmg_game_dev\.finalize\b")
-_TEST_RUNNER_RE = re.compile(r"(?:^|[\s/])scripts/run-blender-tests\.sh\b")
+_ENV_PREFIX = r"^(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|\"[^\"]*\"|\S+)\s+)*"
+_FINALIZE_CLI_RE = re.compile(
+    _ENV_PREFIX + r"(?:python3?|uv\s+run\s+python3?)\s+-m\s+nmg_game_dev\.finalize(?:\s|$)"
+)
+_TEST_RUNNER_RE = re.compile(
+    _ENV_PREFIX + r"(?:(?:ba)?sh\s+)?(?:\./|\S*/)?scripts/run-blender-tests\.sh(?:\s|$)"
+)
 _SHELL_SPLIT_RE = re.compile(r"&&|\|\||[;\n|]")
 _ADHOC_EXPORT_CODE_RE = re.compile(
     r"\b(?:export_scene\.gltf|(?:fast_export|export_glb|export_one)[A-Za-z0-9_]*)\b"
@@ -181,6 +186,22 @@ def _classify_shell(command: str) -> str | None:
     return None
 
 
+def _extract_edit_text(tool_input: dict[str, object]) -> str:
+    parts = [
+        tool_input[key]
+        for key in ("content", "Content", "new_string", "Replacement")
+        if isinstance(tool_input.get(key), str)
+    ]
+    for list_key, item_key in (("edits", "new_string"), ("Edits", "Replacement")):
+        entries = tool_input.get(list_key)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get(item_key), str):
+                parts.append(entry[item_key])
+    return "\n".join(parts)
+
+
 def _classify_edit(tool_input: dict[str, object]) -> str | None:
     path = _extract_file_path(tool_input)
     if not path or _EXEMPT_REPO_PATHS_RE.search(path):
@@ -189,11 +210,7 @@ def _classify_edit(tool_input: dict[str, object]) -> str | None:
         return "model-asset"
     if _ADHOC_EXPORT_FILE_RE.search(path):
         return "finalize-asset"
-    content = " ".join(
-        str(tool_input.get(key, ""))
-        for key in ("content", "Content", "new_string", "Replacement")
-        if isinstance(tool_input.get(key), str)
-    )
+    content = _extract_edit_text(tool_input)
     if path.endswith(".py") and _ADHOC_EXPORT_CODE_RE.search(content):
         return "finalize-asset"
     return None

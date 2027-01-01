@@ -305,22 +305,30 @@ def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: 
     assert env["ok"] is False
     assert env["error"]["code"] == "validate.unbaked_material"
 
-    # Compliant baked asset: export_only fails cleanly without Crate_Mobile.
+    # Compliant baked asset: validate passes under skip_rebake, export_only fails without Mobile.
     import bpy
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     build_crate()
+    skip_req = _request(tmp_path)
+    skip_req["skip_rebake"] = True
+    skip_val = core.run_step("validate", skip_req, tmp_path / "skip-validate-job")
+    assert skip_val["ok"] is True, skip_val["error"]
+
     export_only_req = _request(tmp_path)
     export_only_req["export_only"] = True
     missing_env = core.run_step("validate", export_only_req, tmp_path / "missing-mobile-job")
     assert missing_env["ok"] is False
     assert missing_env["error"]["code"] == "validate.mobile_variant_missing"
 
-    # Once variants exist, export_only exports both variants without requiring variants.json.
+    # Once variants exist, validate and export pass under export_only without variants.json.
     build_req = _request(tmp_path)
     build_job = _job_dir(tmp_path, build_req)
     variants_env = core.run_step("variants", build_req, build_job)
     assert variants_env["ok"] is True, variants_env["error"]
+
+    exp_val = core.run_step("validate", export_only_req, tmp_path / "export-only-validate-job")
+    assert exp_val["ok"] is True, exp_val["error"]
 
     export_job = tmp_path / "export-only-job"
     exported = core.run_step("export", export_only_req, export_job)
@@ -328,6 +336,13 @@ def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: 
     assert exported["outputs"]["exported"] is True
     for variant in ("Desktop", "Mobile"):
         assert Path(exported["outputs"]["glb"][variant]).is_file()
+
+    # Misnamed already-baked PBR image datablocks fail fast under skip_rebake.
+    bc_img = next(img for img in bpy.data.images if img.name.startswith("T_Crate_Body_BC"))
+    bc_img.name = "CrateSrc_BC"
+    misnamed_env = core.run_step("validate", skip_req, tmp_path / "misnamed-job")
+    assert misnamed_env["ok"] is False
+    assert misnamed_env["error"]["code"] == "validate.bake.misnamed_image_datablocks"
 
 
 def test_reimport_of_the_decimated_mobile_variant_passes(core: Any, tmp_path: Path) -> None:

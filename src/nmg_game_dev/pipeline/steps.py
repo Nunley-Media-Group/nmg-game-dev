@@ -251,6 +251,10 @@ def settings_hash(
         settings["material_variants"] = material_variants_fingerprint(
             request.material_variants_path
         )
+        if request.skip_rebake:
+            settings["skip_rebake"] = True
+        if request.export_only:
+            settings["export_only"] = True
     elif step == "bake":
         settings |= {
             "collection": request.collection,

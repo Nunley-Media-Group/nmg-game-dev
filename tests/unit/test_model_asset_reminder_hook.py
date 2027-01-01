@@ -188,6 +188,11 @@ def test_antigravity_denies_without_marker_then_allows_after_skill_read(
         ("blender -b --python edit_mesh.py", "model-asset"),
         ("python3 fast_export_one.py", "finalize-asset"),
         ("blender --background a.blend --python fast_export.py", "finalize-asset"),
+        (
+            "blender --background a.blend --python hack.py # python -m nmg_game_dev.finalize",
+            "model-asset",
+        ),
+        ("python3 fast_export.py --note scripts/run-blender-tests.sh", "finalize-asset"),
         ("scripts/run-blender-tests.sh && blender --background hack.py", "model-asset"),
         ("mflux --prompt 'brick'", "generate-texture"),
     ],
@@ -403,3 +408,76 @@ def test_root_hooks_json_registers_antigravity_pretooluse_entries() -> None:
     assert "edit_file" in matchers[0]
     assert "write_file" in matchers[0]
     assert "read_file" in matchers[0]
+
+
+def test_multiedit_and_antigravity_edits_list_are_gated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(STATE_ENV, str(tmp_path / "state"))
+    claude_multi = json.dumps(
+        {
+            "session_id": "s-multi",
+            "tool_name": "MultiEdit",
+            "tool_input": {
+                "file_path": "/game/tools/custom.py",
+                "edits": [{"old_string": "pass", "new_string": "bpy.ops.export_scene.gltf()"}],
+            },
+        }
+    )
+    denied_cc = json.loads(hook.main(claude_multi))
+    assert denied_cc["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "finalize-asset" in denied_cc["hookSpecificOutput"]["permissionDecisionReason"]
+
+    ag_edits = json.dumps(
+        {
+            "conversationId": "c-edits",
+            "toolCall": {
+                "name": "edit_file",
+                "args": {
+                    "Path": "/game/tools/custom.py",
+                    "Edits": [{"Target": "pass", "Replacement": "bpy.ops.export_scene.gltf()"}],
+                },
+            },
+        }
+    )
+    denied_ag = json.loads(hook.main(ag_edits))
+    assert denied_ag["decision"] == "deny"
+    assert "finalize-asset" in denied_ag["reason"]
+
+    # Recording finalize-asset marker allows both in their respective sessions.
+    hook.main(
+        json.dumps(
+            {
+                "session_id": "s-multi",
+                "tool_name": "Read",
+                "tool_input": {"file_path": "skills/finalize-asset/SKILL.md"},
+            }
+        )
+    )
+    hook.main(
+        json.dumps(
+            {
+                "conversationId": "c-edits",
+                "toolCall": {
+                    "name": "read_file",
+                    "args": {"Path": "skills/finalize-asset/SKILL.md"},
+                },
+            }
+        )
+    )
+    assert hook.main(claude_multi) == ""
+    assert json.loads(hook.main(ag_edits)) == {}
+
+
+def test_nested_gen_script_path_is_gated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(STATE_ENV, str(tmp_path / "state"))
+    nested = json.dumps(
+        {
+            "session_id": "s-nested",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "/game/SourceArt/gen/vehicles/lowboy.py", "content": "x"},
+        }
+    )
+    denied = json.loads(hook.main(nested))
+    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "model-asset" in denied["hookSpecificOutput"]["permissionDecisionReason"]
