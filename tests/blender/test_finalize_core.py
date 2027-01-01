@@ -306,14 +306,30 @@ def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: 
     assert env["error"]["code"] == "validate.unbaked_material"
 
     # Compliant baked asset: validate passes under skip_rebake, export_only fails without Mobile.
-    import bpy
-
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     build_crate()
     skip_req = _request(tmp_path)
     skip_req["skip_rebake"] = True
     skip_val = core.run_step("validate", skip_req, tmp_path / "skip-validate-job")
     assert skip_val["ok"] is True, skip_val["error"]
+    assert (
+        json.loads(Path(skip_val["outputs"]["report"]).read_text(encoding="utf-8"))["passed"]
+        is True
+    )
+
+    # build_crate() creates Crate_Mobile; remove it and its datablocks so export_only hits the
+    # missing-Mobile guard and the subsequent variants run creates clean _Mobile names.
+    mobile_col = bpy.data.collections.get("Crate_Mobile")
+    if mobile_col is not None:
+        for obj in list(mobile_col.objects):
+            bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.collections.remove(mobile_col)
+    for mat in list(bpy.data.materials):
+        if mat.name.endswith("_Mobile"):
+            bpy.data.materials.remove(mat)
+    for img in list(bpy.data.images):
+        if img.name.endswith("_Mobile"):
+            bpy.data.images.remove(img)
+    bpy.context.view_layer.update()
 
     export_only_req = _request(tmp_path)
     export_only_req["export_only"] = True
@@ -329,6 +345,9 @@ def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: 
 
     exp_val = core.run_step("validate", export_only_req, tmp_path / "export-only-validate-job")
     assert exp_val["ok"] is True, exp_val["error"]
+    assert (
+        json.loads(Path(exp_val["outputs"]["report"]).read_text(encoding="utf-8"))["passed"] is True
+    )
 
     export_job = tmp_path / "export-only-job"
     exported = core.run_step("export", export_only_req, export_job)
