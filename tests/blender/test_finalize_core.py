@@ -338,7 +338,11 @@ def test_skip_rebake_and_export_only_fast_paths_in_blender(core: Any, tmp_path: 
         assert Path(exported["outputs"]["glb"][variant]).is_file()
 
     # Misnamed already-baked PBR image datablocks fail fast under skip_rebake.
-    bc_img = next(img for img in bpy.data.images if img.name.startswith("T_Crate_Body_BC"))
+    bc_img = next(
+        img
+        for img in bpy.data.images
+        if img.name.startswith("T_Crate_Body_BC") and not img.name.endswith("_Mobile")
+    )
     bc_img.name = "CrateSrc_BC"
     misnamed_env = core.run_step("validate", skip_req, tmp_path / "misnamed-job")
     assert misnamed_env["ok"] is False

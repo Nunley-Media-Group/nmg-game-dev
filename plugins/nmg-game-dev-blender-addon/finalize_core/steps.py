@@ -126,10 +126,10 @@ def _validate(
     if (request.get("skip_rebake") or request.get("export_only")) and str(
         request["asset_class"]
     ) != TERRAIN_CLASS:
-        _check_baked_collection(collection, asset=collection)
+        _check_baked_collection(collection, asset=collection, check_names=True)
         if request.get("export_only"):
             mobile_col = _require_mobile_collection(collection)
-            _check_baked_collection(mobile_col.name, asset=collection)
+            _check_baked_collection(mobile_col.name, asset=collection, check_names=False)
 
     # The authored asset is validated without the material rules, which the bake produces (#69).
     report = validate_asset(
@@ -501,16 +501,22 @@ def _triangle_count(objects: list[bpy.types.Object]) -> int:
     return total
 
 
-def _check_baked_collection(collection: str, *, asset: str | None = None) -> None:
-    """Gate --skip-rebake / --export-only via check_baked_material and check_misnamed_datablocks."""
+def _check_baked_collection(
+    collection: str, *, asset: str | None = None, check_names: bool = True
+) -> None:
+    """Gate --skip-rebake / --export-only via check_baked_material and check_misnamed_datablocks.
+
+    Mobile variants carry a trailing ``_Mobile`` suffix after the texture role
+    (``T_<Asset>_<Part>_<Role>_Mobile``), so callers pass ``check_names=False`` for Mobile.
+    """
     col = bpy.data.collections.get(collection)
     if col is None:
         return
     materials = distinct_materials(asset_meshes(col))
     for material in materials:
         check_baked_material(material)
-    target_asset = asset if asset is not None else collection
-    if materials:
+    if check_names and materials:
+        target_asset = asset if asset is not None else collection
         check_misnamed_datablocks(
             materials, target_asset, part_names(materials, target_asset, merged=False)
         )
@@ -541,10 +547,6 @@ def _existing_variant_metrics(collection: str, budget: Mapping[str, int]) -> dic
     if desktop_mats:
         check_misnamed_datablocks(
             desktop_mats, collection, part_names(desktop_mats, collection, merged=False)
-        )
-    if mobile_mats:
-        check_misnamed_datablocks(
-            mobile_mats, collection, part_names(mobile_mats, collection, merged=False)
         )
     desktop_px = max_texture_px(list(source_images(desktop_mats).values()))
     mobile_px = max_texture_px(list(source_images(mobile_mats).values()))
