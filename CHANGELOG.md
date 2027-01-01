@@ -6,6 +6,12 @@ adheres to semver per `steering/tech.md` § Versioning.
 
 ## [Unreleased]
 
+## [0.72.1] - 2027-01-01
+
+### Bug Fixes
+
+- Wired ambient occlusion into exported glTF materials so models carry occlusion maps cleanly into Godot. (#388)
+
 ## [0.72.0] - 2027-01-01
 
 ### Features

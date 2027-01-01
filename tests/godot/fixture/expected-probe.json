@@ -12,6 +12,7 @@
         {
           "surface": 0,
           "name": "M_Crate",
+          "ao_enabled": false,
           "textures": {}
         }
       ]
