@@ -70,3 +70,23 @@ def test_a_pose_limit_is_documented(repo_root: pathlib.Path) -> None:
     assert "T-pose" in text
     assert "A-pose" in text
     assert "legs apart" in text
+
+
+def test_pose_math_and_arm_ik_modifier_are_documented(repo_root: pathlib.Path) -> None:
+    """#395 AC2/AC5: docs cover bone-local slices, orthogonal basis, and NmgArmIkModifier."""
+    text = _doc(repo_root)
+    section = _section(text, "## Pose math & forearm-roll arm IK")
+    for term in (
+        "inspect_bone_local_slices",
+        "build_orthonormal_frame",
+        "X × Y == Z",
+        "measure_receiving_cavity",
+        "measure_penetration",
+        "NmgArmIkModifier",
+        "nmg_arm_ik_modifier.gd",
+        "decompose_swing_twist",
+        "distribute_forearm_twist",
+        "lowerarm",
+        "twist_ratio",
+    ):
+        assert term in section, f"Pose math section missing {term!r}"
