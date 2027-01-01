@@ -99,7 +99,7 @@ static func solve_two_bone_elbow(
 	return shoulder + dir * along + bend * height
 
 
-func _process_modification() -> void:
+func _process_modification_with_delta(_delta: float) -> void:
 	var skeleton: Skeleton3D = get_skeleton()
 	if skeleton == null:
 		return
@@ -127,17 +127,19 @@ func apply_to_skeleton(skeleton: Skeleton3D, target_global: Transform3D) -> bool
 	if idx_u < 0 or idx_l < 0 or idx_h < 0:
 		return false
 
-	var skel_inv: Transform3D = skeleton.global_transform.affine_inverse()
-	var target_skel: Transform3D = skel_inv * target_global
+	var skel_tf: Transform3D = (
+		skeleton.global_transform if skeleton.is_inside_tree() else skeleton.transform
+	)
+	var target_skel: Transform3D = skel_tf.affine_inverse() * target_global
 	var rest_u: Transform3D = skeleton.get_bone_rest(idx_u)
 	var rest_l: Transform3D = skeleton.get_bone_rest(idx_l)
 	var rest_h: Transform3D = skeleton.get_bone_rest(idx_h)
 
 	var parent_u: int = skeleton.get_bone_parent(idx_u)
-	var parent_u_global: Transform3D = (
+	var parent_u_skel: Transform3D = (
 		skeleton.get_bone_global_pose(parent_u) if parent_u >= 0 else Transform3D.IDENTITY
 	)
-	var base_u_origin: Vector3 = (parent_u_global * rest_u).origin
+	var base_u_origin: Vector3 = (parent_u_skel * rest_u).origin
 	var len_u: float = maxf(rest_l.origin.length(), _EPS)
 	var len_l: float = maxf(rest_h.origin.length(), _EPS)
 
@@ -145,35 +147,36 @@ func apply_to_skeleton(skeleton: Skeleton3D, target_global: Transform3D) -> bool
 		base_u_origin, target_skel.origin, len_u, len_l, pole_direction
 	)
 
-	var rest_u_global: Transform3D = skeleton.get_bone_global_rest(idx_u)
-	var rest_l_global: Transform3D = skeleton.get_bone_global_rest(idx_l)
-	var rest_h_global: Transform3D = skeleton.get_bone_global_rest(idx_h)
+	var rest_u_skel: Transform3D = skeleton.get_bone_global_rest(idx_u)
+	var rest_l_skel: Transform3D = skeleton.get_bone_global_rest(idx_l)
+	var rest_h_skel: Transform3D = skeleton.get_bone_global_rest(idx_h)
 
-	var u_rest_dir: Vector3 = (rest_l_global.origin - rest_u_global.origin).normalized()
+	var u_rest_dir: Vector3 = (rest_l_skel.origin - rest_u_skel.origin).normalized()
 	var u_aim_dir: Vector3 = (elbow_pos - base_u_origin).normalized()
 	var u_aim_q: Quaternion = (
-		_arc_quat(u_rest_dir, u_aim_dir) * rest_u_global.basis.get_rotation_quaternion()
+		_arc_quat(u_rest_dir, u_aim_dir) * rest_u_skel.basis.get_rotation_quaternion()
 	).normalized()
 	var u_pose_q: Quaternion = (
-		parent_u_global.basis.get_rotation_quaternion().inverse() * u_aim_q
+		parent_u_skel.basis.get_rotation_quaternion().inverse() * u_aim_q
 	).normalized()
 	skeleton.set_bone_pose_position(idx_u, rest_u.origin)
 	skeleton.set_bone_pose_rotation(idx_u, u_pose_q)
 
-	var u_global_q: Quaternion = (parent_u_global.basis.get_rotation_quaternion() * u_pose_q)
-	u_global_q = u_global_q.normalized()
-	var l_origin: Vector3 = base_u_origin + u_global_q * rest_l.origin
-	var l_rest_dir: Vector3 = (rest_h_global.origin - rest_l_global.origin).normalized()
+	var u_skel_q: Quaternion = (
+		parent_u_skel.basis.get_rotation_quaternion() * u_pose_q
+	).normalized()
+	var l_origin: Vector3 = base_u_origin + u_skel_q * rest_l.origin
+	var l_rest_dir: Vector3 = (rest_h_skel.origin - rest_l_skel.origin).normalized()
 	var l_aim_dir: Vector3 = (target_skel.origin - l_origin).normalized()
-	var l_base_global_q: Quaternion = (
-		_arc_quat(l_rest_dir, l_aim_dir) * rest_l_global.basis.get_rotation_quaternion()
+	var l_base_skel_q: Quaternion = (
+		_arc_quat(l_rest_dir, l_aim_dir) * rest_l_skel.basis.get_rotation_quaternion()
 	).normalized()
 
 	var target_q: Quaternion = target_skel.basis.get_rotation_quaternion().normalized()
-	var hand_rel_q: Quaternion = (l_base_global_q.inverse() * target_q).normalized()
+	var hand_rel_q: Quaternion = (l_base_skel_q.inverse() * target_q).normalized()
 	var rest_hand_rel_q: Quaternion = (
-		rest_l_global.basis.get_rotation_quaternion().inverse()
-		* rest_h_global.basis.get_rotation_quaternion()
+		rest_l_skel.basis.get_rotation_quaternion().inverse()
+		* rest_h_skel.basis.get_rotation_quaternion()
 	).normalized()
 	var hand_delta_q: Quaternion = (hand_rel_q * rest_hand_rel_q.inverse()).normalized()
 	var twist_axis: Vector3 = (
@@ -182,8 +185,8 @@ func apply_to_skeleton(skeleton: Skeleton3D, target_global: Transform3D) -> bool
 	var dist_result: Dictionary = distribute_forearm_twist(hand_delta_q, twist_axis, twist_ratio)
 	var lower_twist: Quaternion = dist_result["lower_twist"] as Quaternion
 
-	var l_final_global_q: Quaternion = (l_base_global_q * lower_twist).normalized()
-	var l_pose_q: Quaternion = (u_global_q.inverse() * l_final_global_q).normalized()
+	var l_final_skel_q: Quaternion = (l_base_skel_q * lower_twist).normalized()
+	var l_pose_q: Quaternion = (u_skel_q.inverse() * l_final_skel_q).normalized()
 	var h_pose_q: Quaternion = (lower_twist.inverse() * hand_rel_q).normalized()
 	skeleton.set_bone_pose_position(idx_l, rest_l.origin)
 	skeleton.set_bone_pose_rotation(idx_l, l_pose_q)
